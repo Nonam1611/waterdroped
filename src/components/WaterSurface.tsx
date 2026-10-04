@@ -31,32 +31,73 @@ vec2 cover(vec2 uv) {
   return (uv - 0.5) * scale + 0.5;
 }
 
+void wave(vec2 src, float age, float strength, vec2 aspect, inout vec2 normal, inout float crests, inout float troughs) {
+  vec2 delta = (vUv - src) * aspect;
+  float dist = length(delta);
+  float radius = 0.012 + age * 0.235;
+  float off = dist - radius;
+  float envelopeWidth = 0.033 + age * 0.008;
+  float envelope = exp(-pow(off / envelopeWidth, 2.0) * 0.95);
+  if (envelope < 0.002) return;
+  float oscillation = off * 130.0;
+  float decay = exp(-age * 0.72) * smoothstep(5.0, 3.5, age);
+  float force = strength * envelope * decay;
+  vec2 direction = delta / max(dist, 0.0001);
+  normal += direction * cos(oscillation) * force;
+  crests += sin(oscillation) * force;
+  troughs += abs(cos(oscillation)) * force;
+}
+
+float hash(float n) { return fract(sin(n) * 43758.5453); }
+
 void main() {
   vec2 aspect = uResolution / min(uResolution.x, uResolution.y);
   vec2 normal = vec2(0.0);
   float crests = 0.0;
   float troughs = 0.0;
   float sparkle = 0.0;
+  float splash = 0.0;
+  float shadow = 0.0;
 
   for (int i = 0; i < 32; i++) {
     if (i >= uRippleCount) break;
     vec4 ripple = uRipples[i];
     float age = uTime - ripple.z;
     if (age < 0.0 || age > 5.0) continue;
-    vec2 delta = (vUv - ripple.xy) * aspect;
+    vec2 p = ripple.xy;
+    wave(p, age, ripple.w, aspect, normal, crests, troughs);
+    // Edge reflections: mirrored sources bounce waves back from each wall.
+    float r = ripple.w * 0.62;
+    wave(vec2(-p.x, p.y), age, r, aspect, normal, crests, troughs);
+    wave(vec2(2.0 - p.x, p.y), age, r, aspect, normal, crests, troughs);
+    wave(vec2(p.x, -p.y), age, r, aspect, normal, crests, troughs);
+    wave(vec2(p.x, 2.0 - p.y), age, r, aspect, normal, crests, troughs);
+
+    vec2 delta = (vUv - p) * aspect;
     float dist = length(delta);
-    float radius = 0.012 + age * 0.235;
-    float envelopeWidth = 0.033 + age * 0.008;
-    float off = dist - radius;
-    float envelope = exp(-pow(off / envelopeWidth, 2.0) * 0.95);
-    float oscillation = off * 130.0;
-    float decay = exp(-age * 0.72) * smoothstep(5.0, 3.5, age);
-    float force = ripple.w * envelope * decay;
-    vec2 direction = delta / max(dist, 0.0001);
-    normal += direction * cos(oscillation) * force;
-    crests += sin(oscillation) * force;
-    troughs += abs(cos(oscillation)) * force;
     sparkle += exp(-dist * 110.0) * exp(-age * 12.0) * ripple.w;
+
+    // Splash: droplets thrown outward on a ballistic arc, then falling back.
+    if (age < 0.7) {
+      for (int k = 0; k < 14; k++) {
+        float fk = float(k);
+        float seed = ripple.z * 13.7 + fk * 7.31;
+        float ang = fk / 14.0 * 6.2832 + hash(seed) * 0.5;
+        float speed = (0.05 + hash(seed + 1.0) * 0.07) * ripple.w;
+        float life = 0.45 + hash(seed + 2.0) * 0.25;
+        float t = age / life;
+        if (t > 1.0) continue;
+        float height = 4.0 * t * (1.0 - t);
+        vec2 dir = vec2(cos(ang), sin(ang));
+        vec2 ground = dir * speed * age;
+        vec2 drop = ground + vec2(0.0, height * 0.035 * ripple.w);
+        float size = (0.0035 + hash(seed + 3.0) * 0.004) * (1.0 - t * 0.4);
+        splash += smoothstep(size, size * 0.3, length(delta - drop));
+        shadow += smoothstep(size * 2.2, 0.0, length(delta - ground - vec2(0.004, -0.004))) * height * 0.5;
+      }
+      // Central crown column right after impact.
+      splash += exp(-dist * 160.0) * smoothstep(0.25, 0.0, age) * ripple.w * 1.4;
+    }
   }
 
   float drift = uTime * 0.31;
@@ -83,9 +124,14 @@ void main() {
   float glint = pow(max(0.0, dot(normalize(vec3(-normal * 1.5, 1.0)), normalize(vec3(-0.4, 0.55, 0.75)))), 22.0);
   color += vec3(0.12, 0.23, 0.23) * glint * min(troughs, 1.0) * 0.32;
 
-  // Natural edge falloff lends the surface depth without framing it.
+  // Basin depth: deeper center absorbs red/green light (Beer-Lambert).
+  float depth = smoothstep(0.75, 0.0, length((vUv - 0.5) * vec2(0.95, 0.8)));
+  color *= exp(-vec3(0.55, 0.18, 0.12) * depth * 0.6);
   float vignette = smoothstep(1.0, 0.16, length((vUv - 0.5) * vec2(0.95, 0.8)));
-  color *= mix(0.81, 1.02, vignette);
+  color *= mix(0.72, 1.04, vignette);
+  // Splash droplets and their shadows.
+  color *= 1.0 - min(shadow, 1.0) * 0.25;
+  color = mix(color, vec3(0.85, 0.97, 0.97), min(splash, 1.0) * 0.8);
   gl_FragColor = vec4(color, 1.0);
 }`;
 
