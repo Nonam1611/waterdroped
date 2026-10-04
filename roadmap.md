@@ -1,0 +1,3 @@
+- [x] Build a responsive GPU-rendered water surface with realistic ripple lighting and interference.
+- [x] Add click, drag, hold, multitouch, and optional rain interactions.
+- [x] Verify the live experience on desktop and mobile.
