@@ -200,9 +200,9 @@ export function WaterSurface({ rain, clearRef }: { rain: boolean; clearRef: Reac
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
-        gl.viewport(0, 0, width, height);
-        gl.uniform2f(resolution, width, height);
       }
+      gl.viewport(0, 0, width, height);
+      gl.uniform2f(resolution, width, height);
     };
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
