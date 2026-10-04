@@ -20,9 +20,12 @@ const clamp = (v: unknown, lo: number, hi: number, d: number) => {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
 };
 
-export function sanitizeParams(raw: Record<string, unknown>): WaterParams {
+type RawParams = { [K in keyof WaterParams]?: unknown };
+
+export function sanitizeParams(input: Record<string, unknown>): WaterParams {
+  const raw = input as RawParams;
   const d = DEFAULT_PARAMS;
-  const t = Array.isArray(raw.tint) ? raw.tint : d.tint;
+  const t: unknown[] = Array.isArray(raw.tint) ? raw.tint : d.tint;
   return {
     speed: clamp(raw.speed, 0.4, 2, d.speed),
     frequency: clamp(raw.frequency, 0.5, 2, d.frequency),
@@ -30,7 +33,7 @@ export function sanitizeParams(raw: Record<string, unknown>): WaterParams {
     reflection: clamp(raw.reflection, 0, 1, d.reflection),
     splash: clamp(raw.splash, 0, 2, d.splash),
     refraction: clamp(raw.refraction, 0.3, 2.5, d.refraction),
-    tint: [0, 1, 2].map((i) => clamp(t[i], 0, 0.4, d.tint[i])) as [number, number, number],
+    tint: [0, 1, 2].map((i) => clamp(t[i], 0, 0.4, d.tint[i] ?? 0.1)) as [number, number, number],
     rain: clamp(raw.rain, 0.3, 3, d.rain),
     name: typeof raw.name === "string" ? raw.name.slice(0, 40) : "Custom water",
   };
