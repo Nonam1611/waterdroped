@@ -73,7 +73,7 @@
 
 .water-app { position: relative; width: 100%; height: 100svh; min-height: 420px; overflow: hidden; isolation: isolate; background: var(--background); }
 .water-stage, .water-fallback, .water-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.water-stage { z-index: -1; }
+.water-stage { z-index: 0; }
 .water-fallback { object-fit: cover; filter: saturate(0.83) brightness(0.84); }
 .water-canvas { display: block; opacity: 0; touch-action: none; cursor: crosshair; transition: opacity 0.7s ease; }
 .water-canvas.water-ready { opacity: 1; }
