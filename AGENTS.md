@@ -8,3 +8,5 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Keep the water simulation in a client-mounted WebGL canvas with an image fallback; shader rendering and pointer state stay outside React render to maintain continuous animation.
