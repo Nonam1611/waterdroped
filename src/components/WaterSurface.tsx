@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import waterBed from "@/assets/water-bed.jpg";
+import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
 
 const MAX_RIPPLES = 32;
 const LIFETIME = 5;
@@ -21,6 +22,8 @@ uniform vec2 uImageSize;
 uniform float uTime;
 uniform int uRippleCount;
 uniform vec4 uRipples[32];
+uniform float uSpeed, uFreq, uDecay, uReflect, uSplash, uRefract;
+uniform vec3 uTint;
 
 vec2 cover(vec2 uv) {
   float screenRatio = uResolution.x / uResolution.y;
@@ -34,13 +37,13 @@ vec2 cover(vec2 uv) {
 void wave(vec2 src, float age, float strength, vec2 aspect, inout vec2 normal, inout float crests, inout float troughs) {
   vec2 delta = (vUv - src) * aspect;
   float dist = length(delta);
-  float radius = 0.012 + age * 0.235;
+  float radius = 0.012 + age * 0.235 * uSpeed;
   float off = dist - radius;
   float envelopeWidth = 0.033 + age * 0.008;
   float envelope = exp(-pow(off / envelopeWidth, 2.0) * 0.95);
   if (envelope < 0.002) return;
-  float oscillation = off * 130.0;
-  float decay = exp(-age * 0.72) * smoothstep(5.0, 3.5, age);
+  float oscillation = off * 130.0 * uFreq;
+  float decay = exp(-age * 0.72 * uDecay) * smoothstep(5.0, 3.5, age);
   float force = strength * envelope * decay;
   vec2 direction = delta / max(dist, 0.0001);
   normal += direction * cos(oscillation) * force;
@@ -67,7 +70,7 @@ void main() {
     vec2 p = ripple.xy;
     wave(p, age, ripple.w, aspect, normal, crests, troughs);
     // Edge reflections: mirrored sources bounce waves back from each wall.
-    float r = ripple.w * 0.62;
+    float r = ripple.w * uReflect;
     wave(vec2(-p.x, p.y), age, r, aspect, normal, crests, troughs);
     wave(vec2(2.0 - p.x, p.y), age, r, aspect, normal, crests, troughs);
     wave(vec2(p.x, -p.y), age, r, aspect, normal, crests, troughs);
@@ -105,12 +108,12 @@ void main() {
     sin(vUv.y * 27.0 + drift) * cos(vUv.x * 18.0 - drift * 0.6),
     cos(vUv.x * 24.0 + drift * 0.8) * sin(vUv.y * 17.0 + drift * 0.4)
   ) * 0.0017;
-  vec2 refracted = cover(vUv + slowMotion + normal * 0.016);
+  vec2 refracted = cover(vUv + slowMotion + normal * 0.016 * uRefract);
   vec3 bed = texture2D(uTexture, clamp(refracted, 0.001, 0.999)).rgb;
 
   // Moving light across an otherwise still sheet of water.
   float broadLight = 0.5 + 0.5 * sin(vUv.x * 5.7 + vUv.y * 3.8 - uTime * 0.13);
-  vec3 waterTint = vec3(0.018, 0.105, 0.119);
+  vec3 waterTint = uTint;
   vec3 color = mix(bed, bed * vec3(0.73, 0.92, 0.96) + waterTint, 0.37);
   color += broadLight * vec3(0.012, 0.025, 0.023);
 
@@ -130,8 +133,8 @@ void main() {
   float vignette = smoothstep(1.0, 0.16, length((vUv - 0.5) * vec2(0.95, 0.8)));
   color *= mix(0.72, 1.04, vignette);
   // Splash droplets and their shadows.
-  color *= 1.0 - min(shadow, 1.0) * 0.25;
-  color = mix(color, vec3(0.85, 0.97, 0.97), min(splash, 1.0) * 0.8);
+  color *= 1.0 - min(shadow * uSplash, 1.0) * 0.25;
+  color = mix(color, vec3(0.85, 0.97, 0.97), min(splash * uSplash, 1.0) * 0.8);
   gl_FragColor = vec4(color, 1.0);
 }`;
 
@@ -151,7 +154,9 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return shader;
 }
 
-export function WaterSurface({ rain, clearRef }: { rain: boolean; clearRef: React.MutableRefObject<(() => void) | null> }) {
+export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS }: { rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams }) {
+  const paramsRef = useRef(params);
+  useEffect(() => { paramsRef.current = params; }, [params]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rainRef = useRef(rain);
   useEffect(() => { rainRef.current = rain; }, [rain]);
@@ -185,6 +190,8 @@ export function WaterSurface({ rain, clearRef }: { rain: boolean; clearRef: Reac
     const time = gl.getUniformLocation(program, "uTime");
     const count = gl.getUniformLocation(program, "uRippleCount");
     const ripplesUniform = gl.getUniformLocation(program, "uRipples[0]");
+    const u = (n: string) => gl.getUniformLocation(program, n);
+    const uSpeed = u("uSpeed"), uFreq = u("uFreq"), uDecay = u("uDecay"), uReflect = u("uReflect"), uSplash = u("uSplash"), uRefract = u("uRefract"), uTint = u("uTint");
     const texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -279,9 +286,13 @@ export function WaterSurface({ rain, clearRef }: { rain: boolean; clearRef: Reac
       });
       if (rainRef.current && now > rainAt) {
         add(0.06 + Math.random() * 0.88, 0.06 + Math.random() * 0.88, 0.25 + Math.random() * 0.24);
-        rainAt = now + 0.25 + Math.random() * 0.58;
+        rainAt = now + (0.25 + Math.random() * 0.58) / paramsRef.current.rain;
       }
       gl.uniform1f(time, now);
+      const pr = paramsRef.current;
+      gl.uniform1f(uSpeed, pr.speed); gl.uniform1f(uFreq, pr.frequency); gl.uniform1f(uDecay, pr.decay);
+      gl.uniform1f(uReflect, pr.reflection); gl.uniform1f(uSplash, pr.splash); gl.uniform1f(uRefract, pr.refraction);
+      gl.uniform3f(uTint, pr.tint[0], pr.tint[1], pr.tint[2]);
       gl.uniform1i(count, ripples.length);
       const data = new Float32Array(MAX_RIPPLES * 4);
       ripples.forEach((ripple, index) => data.set([ripple.x, ripple.y, ripple.born, ripple.strength], index * 4));

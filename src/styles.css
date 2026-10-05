@@ -116,4 +116,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .water-canvas, .water-button, .water-icon-button, .rain-indicator { transition: none; }
-}
+}.water-ai { display: flex; gap: 8px; pointer-events: auto; }
+.water-ai input { width: clamp(150px, 26vw, 300px); height: 43px; padding: 0 13px; font-size: 13px; color: var(--water-ink); background: var(--water-panel); border: 1px solid var(--water-stroke); border-radius: 5px; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.water-ai input::placeholder { color: var(--water-dim); }
+.water-ai input:focus-visible { outline: 2px solid var(--water-ink); outline-offset: 2px; }
+.water-ai-status { font-size: 11px; color: var(--water-dim); text-shadow: 0 1px 8px var(--water-shadow); max-width: 300px; text-align: right; }
