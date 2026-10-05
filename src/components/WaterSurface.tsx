@@ -346,6 +346,8 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", up);
       clearRef.current = null;
+      loadRef.current = null;
+      if (video) video.pause();
       gl.deleteTexture(texture);
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
