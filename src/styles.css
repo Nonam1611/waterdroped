@@ -121,3 +121,7 @@
 .water-ai input::placeholder { color: var(--water-dim); }
 .water-ai input:focus-visible { outline: 2px solid var(--water-ink); outline-offset: 2px; }
 .water-ai-status { font-size: 11px; color: var(--water-dim); text-shadow: 0 1px 8px var(--water-shadow); max-width: 300px; text-align: right; }
+
+.water-bg-panel { position: absolute; top: 5.5rem; right: clamp(1rem, 3vw, 2.5rem); z-index: 20; display: flex; flex-direction: column; align-items: flex-end; gap: 0.6rem; }
+.water-bg-menu { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem; width: min(22rem, calc(100vw - 2rem)); border-radius: 1rem; background: color-mix(in oklch, var(--background) 55%, transparent); backdrop-filter: blur(14px); border: 1px solid color-mix(in oklch, var(--foreground) 14%, transparent); }
+.water-bg-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }

@@ -154,9 +154,16 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return shader;
 }
 
-export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS }: { rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams }) {
+export type WaterBackground = { url: string; kind: "image" | "video" };
+
+export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError }: { rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void }) {
   const paramsRef = useRef(params);
   useEffect(() => { paramsRef.current = params; }, [params]);
+  const bgRef = useRef(background);
+  const onErrorRef = useRef(onBackgroundError);
+  onErrorRef.current = onBackgroundError;
+  const loadRef = useRef<((bg: WaterBackground | null) => void) | null>(null);
+  useEffect(() => { bgRef.current = background; loadRef.current?.(background); }, [background]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rainRef = useRef(rain);
   useEffect(() => { rainRef.current = rain; }, [rain]);
@@ -261,20 +268,49 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS }: { rain
     observer.observe(canvas);
     resize();
 
-    const image = new Image();
-    image.src = waterBed;
-    image.onload = () => {
-      if (disposed) return;
+    let video: HTMLVideoElement | null = null;
+    const upload = (src: TexImageSource, w: number, h: number) => {
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image);
-      gl.uniform2f(imageSize, image.width, image.height);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+      gl.uniform2f(imageSize, w, h);
       loaded = true;
       canvas.classList.add("water-ready");
     };
+    const load = (bg: WaterBackground | null) => {
+      if (video) { video.pause(); video.removeAttribute("src"); video.load(); video = null; }
+      const url = bg?.url ?? waterBed;
+      const fail = () => { if (!disposed) onErrorRef.current?.(); };
+      if (bg?.kind === "video") {
+        const v = document.createElement("video");
+        v.crossOrigin = "anonymous"; v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true;
+        v.src = url;
+        v.onloadeddata = () => {
+          if (disposed || video !== v) return;
+          try { upload(v, v.videoWidth, v.videoHeight); } catch { fail(); }
+        };
+        v.onerror = fail;
+        video = v;
+        v.play().catch(() => {});
+        return;
+      }
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        if (disposed || video) return;
+        try { upload(img, img.width, img.height); } catch { fail(); }
+      };
+      img.onerror = fail;
+      img.src = url;
+    };
+    loadRef.current = load;
+    load(bgRef.current);
 
     const frame = () => {
       animation = requestAnimationFrame(frame);
       if (!loaded || document.hidden) return;
+      if (video && video.readyState >= 2) {
+        try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video); } catch { /* tainted */ }
+      }
       resize();
       const now = clock();
       ripples = ripples.filter((ripple) => now - ripple.born < LIFETIME);
@@ -310,6 +346,8 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS }: { rain
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", up);
       clearRef.current = null;
+      loadRef.current = null;
+      if (video) video.pause();
       gl.deleteTexture(texture);
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
