@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { CloudRain, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves } from "lucide-react";
+import { CloudRain, Eye, EyeOff, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground } from "@/components/WaterSurface";
@@ -23,6 +23,20 @@ export const Route = createFileRoute("/")({
 });
 
 const isVideo = (s: string) => /\.(mp4|webm|ogv|mov|m4v)(\?|#|$)/i.test(s);
+const isImage = (s: string) => /\.(jpe?g|png|webp|gif|avif|bmp|svg)(\?|#|$)/i.test(s);
+async function detectKind(url: string): Promise<"image" | "video"> {
+  if (isVideo(url)) return "video";
+  if (isImage(url)) return "image";
+  try {
+    const r = await fetch(url, { method: "HEAD" });
+    return (r.headers.get("content-type") ?? "").startsWith("video") ? "video" : "image";
+  } catch {
+    try {
+      const r = await fetch(url, { headers: { Range: "bytes=0-0" } });
+      return (r.headers.get("content-type") ?? "").startsWith("video") ? "video" : "image";
+    } catch { return "image"; }
+  }
+}
 
 function Index() {
   const [rain, setRain] = useState(false);
@@ -37,10 +51,15 @@ function Index() {
   const [bgUrl, setBgUrl] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const [hidden, setHidden] = useState(false);
+
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const url = q.get("bg");
-    if (url) setBackground({ url, kind: q.get("type") === "video" || isVideo(url) ? "video" : "image" });
+    if (!url) return;
+    const t = q.get("type");
+    if (t === "video" || t === "image") setBackground({ url, kind: t });
+    else detectKind(url).then((kind) => setBackground({ url, kind }));
   }, []);
 
   const applyUrl = (url: string) => {
@@ -51,9 +70,14 @@ function Index() {
   };
 
   return (
-    <main className="water-app">
+    <main className={`water-app ${hidden ? "ui-hidden" : ""}`}>
       <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background}
         onBackgroundError={() => { setBackground(null); applyUrl(""); setStatus("Không tải được hình nền (link có thể chặn truy cập)."); }} />
+
+      <Button variant="waterIcon" size="icon" className="water-hide-toggle" onClick={() => setHidden((v) => !v)}
+        aria-label={hidden ? "Hiện giao diện" : "Ẩn giao diện"} title={hidden ? "Hiện giao diện" : "Ẩn giao diện"}>
+        {hidden ? <Eye size={17} strokeWidth={1.8} /> : <EyeOff size={17} strokeWidth={1.8} />}
+      </Button>
 
       <div className="water-bg-panel">
         <Button variant="waterIcon" size="icon" onClick={() => setBgOpen((v) => !v)} aria-label="Đổi hình nền" title="Đổi hình nền" aria-expanded={bgOpen}>
@@ -66,7 +90,8 @@ function Index() {
               e.preventDefault();
               const url = bgUrl.trim();
               if (!/^https?:\/\//i.test(url)) { setStatus("Link phải bắt đầu bằng http(s)://"); return; }
-              setBackground({ url, kind: isVideo(url) ? "video" : "image" }); applyUrl(url); setStatus("Đã đổi hình nền");
+              setStatus("Đang tải hình nền…");
+              detectKind(url).then((kind) => { setBackground({ url, kind }); applyUrl(url); setStatus(kind === "video" ? "Đã đổi nền video động" : "Đã đổi hình nền"); });
             }}>
               <input value={bgUrl} onChange={(e) => setBgUrl(e.target.value)} placeholder="Dán link ảnh / video…" aria-label="Link hình nền" />
               <Button type="submit" variant="waterIcon" size="icon" aria-label="Áp dụng link" title="Áp dụng link"><Link2 size={17} strokeWidth={1.8} /></Button>
