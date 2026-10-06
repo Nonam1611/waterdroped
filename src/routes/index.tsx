@@ -4,6 +4,7 @@ import { CloudRain, Eye, EyeOff, ImageIcon, Link2, Loader2, RotateCcw, Sparkles,
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground } from "@/components/WaterSurface";
+import { AccountPanel } from "@/components/AccountPanel";
 import { generateWaterParams } from "@/lib/water-ai.functions";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
 
@@ -78,6 +79,9 @@ function Index() {
         aria-label={hidden ? "Hiện giao diện" : "Ẩn giao diện"} title={hidden ? "Hiện giao diện" : "Ẩn giao diện"}>
         {hidden ? <Eye size={17} strokeWidth={1.8} /> : <EyeOff size={17} strokeWidth={1.8} />}
       </Button>
+
+      <AccountPanel params={params} bgUrl={background?.url ?? null} onStatus={setStatus}
+        onLoad={(p, bg) => { if (p) setParams(p); if (bg) detectKind(bg).then((kind) => { setBackground({ url: bg, kind }); applyUrl(bg); }); }} />
 
       <div className="water-bg-panel">
         <Button variant="waterIcon" size="icon" onClick={() => setBgOpen((v) => !v)} aria-label="Đổi hình nền" title="Đổi hình nền" aria-expanded={bgOpen}>
