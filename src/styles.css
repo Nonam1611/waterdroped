@@ -132,3 +132,11 @@
 .water-app.ui-hidden .water-bg-panel { opacity: 0; pointer-events: none; transition: opacity .3s; }
 .water-app.ui-hidden .water-hide-toggle { opacity: .35; }
 .water-app.ui-hidden .water-hide-toggle:hover { opacity: 1; }
+.water-account { position: absolute; top: 5.5rem; right: calc(clamp(1rem, 3vw, 2.5rem) + 3.25rem); z-index: 21; display: flex; flex-direction: column; align-items: flex-end; gap: .6rem; }
+.water-app.ui-hidden .water-account { opacity: 0; pointer-events: none; }
+.water-avatar { font-weight: 600; font-size: .9rem; }
+.water-auth { min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; background: radial-gradient(circle at 50% 30%, var(--water-surface, oklch(0.55 0.09 200)), var(--background)); }
+.water-auth-card { width: min(100%, 24rem); display: flex; flex-direction: column; gap: .75rem; padding: 2rem; border-radius: 1.25rem; background: color-mix(in oklch, var(--background) 55%, transparent); backdrop-filter: blur(18px); border: 1px solid color-mix(in oklch, var(--foreground) 15%, transparent); color: var(--foreground); }
+.water-auth-card h1 { font-size: 1.6rem; font-weight: 500; }
+.water-auth-card input { padding: .7rem .9rem; border-radius: .7rem; background: color-mix(in oklch, var(--foreground) 8%, transparent); border: 1px solid color-mix(in oklch, var(--foreground) 15%, transparent); color: inherit; outline: none; }
+.water-auth-switch { font-size: .85rem; opacity: .8; text-decoration: underline; }

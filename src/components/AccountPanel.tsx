@@ -32,9 +32,9 @@ export function AccountPanel({ params, bgUrl, onLoad, onStatus }: Props) {
 
   if (!user) {
     return (
-      <Link to="/auth" className="water-account">
-        <Button variant="waterIcon" size="icon" aria-label="Đăng nhập" title="Đăng nhập" asChild><span><User size={17} strokeWidth={1.8} /></span></Button>
-      </Link>
+      <div className="water-account">
+        <Button variant="waterIcon" size="icon" asChild><Link to="/auth" aria-label="Đăng nhập" title="Đăng nhập"><User size={17} strokeWidth={1.8} /></Link></Button>
+      </div>
     );
   }
 
@@ -51,7 +51,7 @@ export function AccountPanel({ params, bgUrl, onLoad, onStatus }: Props) {
   const load = async () => {
     const { data } = await supabase.from("profiles").select("favorite_params, favorite_bg").eq("id", user.id).maybeSingle();
     if (!data?.favorite_params && !data?.favorite_bg) { onStatus("Chưa có thiết lập đã lưu"); return; }
-    onLoad(data.favorite_params ? sanitizeParams(data.favorite_params) : null, data.favorite_bg);
+    onLoad(data.favorite_params ? sanitizeParams(data.favorite_params as Record<string, unknown>) : null, data.favorite_bg);
     onStatus("Đã tải thiết lập yêu thích");
   };
 
