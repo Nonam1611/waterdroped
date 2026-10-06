@@ -14,40 +14,34 @@ refraction (0.3-2.5, distortion of the floor seen through water),
 tint ([r,g,b] each 0-0.4, color added to the water, default [0.018,0.105,0.119]),
 rain (0.3-3, rain frequency multiplier).`;
 
+const OPENROUTER_MODEL = "google/gemini-2.5-flash";
+
 export const generateWaterParams = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ prompt: z.string().trim().min(2).max(500) }).parse(d))
   .handler(async ({ data }) => {
-    const apiKey = process.env["LOVABLE_API_KEY"];
+    const apiKey = process.env["OPENROUTER_API_KEY"];
     if (!apiKey) throw new Error("AI is not configured.");
     const { createOpenAI } = await import("@ai-sdk/openai");
     const { streamText } = await import("ai");
     const provider = createOpenAI({
-      baseURL: "https://ai.gateway.lovable.dev/v1",
+      baseURL: "https://openrouter.ai/api/v1",
       apiKey,
-      headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
+      name: "openrouter",
     });
     let failure: unknown = null;
     const result = streamText({
-      model: provider.responses("openai/gpt-6-astra"),
+      model: provider.chat(OPENROUTER_MODEL),
       system: SYSTEM,
       prompt: data.prompt,
+      maxOutputTokens: 800,
       maxRetries: 0,
       onError: ({ error }) => { failure = error; },
-      providerOptions: {
-        openai: {
-          forceReasoning: true,
-          reasoningEffort: "low",
-          reasoningSummary: "auto",
-          store: false,
-          include: ["reasoning.encrypted_content"],
-        },
-      },
     });
     const text = await result.text;
     if (failure || !text) {
       const status = (failure as { statusCode?: number } | null)?.statusCode;
       if (status === 429) throw new Error("Too many requests, please wait a moment.");
-      if (status === 402 || status === 403) throw new Error("AI credits are unavailable for this workspace.");
+      if (status === 401 || status === 402 || status === 403) throw new Error("OpenRouter key is invalid or out of credit.");
       throw new Error("The AI could not create settings. Please try again.");
     }
     const match = text.match(/\{[\s\S]*\}/);
