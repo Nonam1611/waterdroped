@@ -33,6 +33,7 @@ export const generateWaterParams = createServerFn({ method: "POST" })
       model: provider.chat(OPENROUTER_MODEL),
       system: SYSTEM,
       prompt: data.prompt,
+      maxOutputTokens: 800,
       maxRetries: 0,
       onError: ({ error }) => { failure = error; },
     });
