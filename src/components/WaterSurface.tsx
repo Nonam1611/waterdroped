@@ -24,7 +24,7 @@ uniform int uRippleCount;
 uniform vec4 uRipples[32];
 uniform float uSpeed, uFreq, uDecay, uReflect, uSplash, uRefract;
 uniform vec3 uTint;
-uniform vec3 uLightColor, uAmbient, uPartColor;
+uniform vec3 uLightColor, uAmbient, uPartColor, uSeasonTint;
 uniform vec2 uSunPos;
 uniform float uSunSize, uPartAmount, uPartFall, uCaustic, uFrost;
 float hash2(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
@@ -141,7 +141,7 @@ void main() {
     color += uLightColor * pow(abs(ca), 6.0) * uCaustic * 0.22;
   }
   // Day/night lighting and sun/moon reflection on the surface.
-  color *= uAmbient;
+  color *= uAmbient * uSeasonTint;
   vec2 sd = (vUv - uSunPos + normal * 0.06) * aspect;
   float sunSpot = exp(-length(sd) * uSunSize) + exp(-length(sd * vec2(1.0, 0.35)) * uSunSize * 2.2) * 0.35;
   color += uLightColor * sunSpot * (0.55 + min(troughs, 1.0) * 0.6);
@@ -169,7 +169,7 @@ void main() {
       float a = h * 6.28 + uTime * (h - 0.5);
       f = mat2(cos(a), -sin(a), sin(a), cos(a)) * f;
       float shape = length(f * vec2(1.0, uPartFall > 0.5 ? 1.0 : 1.9));
-      float sz = 0.05 + h * 0.06;
+      float sz = (0.05 + h * 0.06) * (uPartFall > 0.5 ? 1.0 : 1.7);
       float m = smoothstep(sz, sz * 0.5, shape);
       color = mix(color * (1.0 - smoothstep(sz * 1.6, sz, length(f + 0.03)) * 0.15), uPartColor * (0.7 + 0.5 * uAmbient), m * 0.9);
     }
@@ -207,12 +207,12 @@ const LIGHTS: Record<Lighting, { color: number[]; ambient: number[]; sun: number
   sunset: { color: [0.85, 0.42, 0.2], ambient: [0.95, 0.7, 0.6], sun: [0.25, 0.9], size: 10 },
   night: { color: [0.55, 0.62, 0.75], ambient: [0.22, 0.28, 0.42], sun: [0.7, 0.8], size: 22 },
 };
-const SEASONS: Record<Season, { color: number[]; amount: number; fall: number; caustic: number; frost: number }> = {
-  none: { color: [1, 1, 1], amount: 0, fall: 0, caustic: 0, frost: 0 },
-  spring: { color: [1, 0.72, 0.82], amount: 0.12, fall: 0.06, caustic: 0.3, frost: 0 },
-  summer: { color: [1, 1, 1], amount: 0, fall: 0, caustic: 1, frost: 0 },
-  autumn: { color: [0.95, 0.5, 0.15], amount: 0.1, fall: 0.05, caustic: 0.2, frost: 0 },
-  winter: { color: [0.97, 0.98, 1], amount: 0.22, fall: 0.9, caustic: 0, frost: 0.6 },
+const SEASONS: Record<Season, { color: number[]; amount: number; fall: number; caustic: number; frost: number; tint: number[] }> = {
+  none: { color: [1, 1, 1], amount: 0, fall: 0, caustic: 0, frost: 0 , tint: [1, 1, 1] },
+  spring: { color: [1, 0.72, 0.82], amount: 0.16, fall: 0.06, caustic: 0.3, frost: 0 , tint: [1.03, 1.0, 0.98] },
+  summer: { color: [1, 1, 1], amount: 0, fall: 0, caustic: 2.2, frost: 0 , tint: [1.08, 1.06, 0.95] },
+  autumn: { color: [0.95, 0.5, 0.15], amount: 0.1, fall: 0.05, caustic: 0.2, frost: 0 , tint: [1.08, 0.92, 0.78] },
+  winter: { color: [0.97, 0.98, 1], amount: 0.22, fall: 0.9, caustic: 0, frost: 0.6 , tint: [0.9, 0.97, 1.08] },
 };
 
 export type WaterBackground = { url: string; kind: "image" | "video" };
@@ -262,7 +262,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     const ripplesUniform = gl.getUniformLocation(program, "uRipples[0]");
     const u = (n: string) => gl.getUniformLocation(program, n);
     const uSpeed = u("uSpeed"), uFreq = u("uFreq"), uDecay = u("uDecay"), uReflect = u("uReflect"), uSplash = u("uSplash"), uRefract = u("uRefract"), uTint = u("uTint");
-    const uLightColor = u("uLightColor"), uAmbient = u("uAmbient"), uSunPos = u("uSunPos"), uSunSize = u("uSunSize"), uPartColor = u("uPartColor"), uPartAmount = u("uPartAmount"), uPartFall = u("uPartFall"), uCaustic = u("uCaustic"), uFrost = u("uFrost");
+    const uLightColor = u("uLightColor"), uAmbient = u("uAmbient"), uSunPos = u("uSunPos"), uSunSize = u("uSunSize"), uPartColor = u("uPartColor"), uPartAmount = u("uPartAmount"), uPartFall = u("uPartFall"), uCaustic = u("uCaustic"), uFrost = u("uFrost"), uSeasonTint = u("uSeasonTint");
     const data = new Float32Array(MAX_RIPPLES * 4);
     let videoFresh = true;
     const texture = gl.createTexture();
@@ -403,7 +403,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       gl.uniform1i(count, ripples.length);
       const sc = sceneRef.current, L = LIGHTS[sc.lighting], S = SEASONS[sc.season];
       gl.uniform3fv(uLightColor, L.color); gl.uniform3fv(uAmbient, L.ambient); gl.uniform2fv(uSunPos, L.sun); gl.uniform1f(uSunSize, L.size);
-      gl.uniform3fv(uPartColor, S.color); gl.uniform1f(uPartAmount, S.amount); gl.uniform1f(uPartFall, S.fall); gl.uniform1f(uCaustic, S.caustic); gl.uniform1f(uFrost, S.frost);
+      gl.uniform3fv(uPartColor, S.color); gl.uniform1f(uPartAmount, S.amount); gl.uniform1f(uPartFall, S.fall); gl.uniform1f(uCaustic, S.caustic); gl.uniform1f(uFrost, S.frost); gl.uniform3fv(uSeasonTint, S.tint);
       data.fill(0);
       ripples.forEach((ripple, index) => data.set([ripple.x, ripple.y, ripple.born, ripple.strength], index * 4));
       gl.uniform4fv(ripplesUniform, data);
