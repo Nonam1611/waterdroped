@@ -163,10 +163,10 @@ function Index() {
             </Button>
           </form>
           {status && <span className="water-ai-status" role="status">{status}</span>}
-          <Button variant="water" onClick={() => setLighting((v) => LIGHT_ORDER[(LIGHT_ORDER.indexOf(v) + 1) % 4])} aria-label="Đổi ánh sáng">
+          <Button variant="water" onClick={() => setLighting((v) => LIGHT_ORDER[(LIGHT_ORDER.indexOf(v) + 1) % 4]!)} aria-label="Đổi ánh sáng">
             <Sun size={17} strokeWidth={1.8} /><span>{LIGHT_LABEL[lighting]}</span>
           </Button>
-          <Button variant="water" onClick={() => setSeason((v) => SEASON_ORDER[(SEASON_ORDER.indexOf(v) + 1) % 5])} aria-label="Đổi mùa">
+          <Button variant="water" onClick={() => setSeason((v) => SEASON_ORDER[(SEASON_ORDER.indexOf(v) + 1) % 5]!)} aria-label="Đổi mùa">
             <Leaf size={17} strokeWidth={1.8} /><span>{SEASON_LABEL[season]}</span>
           </Button>
           <Button variant="water" onClick={() => setRain((value) => !value)} aria-pressed={rain} aria-label={rain ? "Turn rain off" : "Turn rain on"}>
