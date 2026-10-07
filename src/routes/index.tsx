@@ -1,12 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { CloudRain, Eye, EyeOff, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves } from "lucide-react";
+import { CloudRain, Eye, EyeOff, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves, Sun, Leaf } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
-import { WaterSurface, type WaterBackground } from "@/components/WaterSurface";
+import { WaterSurface, type WaterBackground, type Lighting, type Season } from "@/components/WaterSurface";
 import { AccountPanel } from "@/components/AccountPanel";
 import { generateWaterParams } from "@/lib/water-ai.functions";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
+
+const LIGHT_ORDER: Lighting[] = ["default", "day", "sunset", "night"];
+const LIGHT_LABEL: Record<Lighting, string> = { default: "Ánh sáng gốc", day: "Ngày", sunset: "Hoàng hôn", night: "Đêm" };
+const SEASON_ORDER: Season[] = ["none", "spring", "summer", "autumn", "winter"];
+const SEASON_LABEL: Record<Season, string> = { none: "Không mùa", spring: "Xuân", summer: "Hạ", autumn: "Thu", winter: "Đông" };
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -41,6 +46,8 @@ async function detectKind(url: string): Promise<"image" | "video"> {
 
 function Index() {
   const [rain, setRain] = useState(false);
+  const [lighting, setLighting] = useState<Lighting>("default");
+  const [season, setSeason] = useState<Season>("none");
   const clearRef = useRef<(() => void) | null>(null);
   const [params, setParams] = useState<WaterParams>(DEFAULT_PARAMS);
   const [prompt, setPrompt] = useState("");
@@ -72,7 +79,7 @@ function Index() {
 
   return (
     <main className={`water-app ${hidden ? "ui-hidden" : ""}`}>
-      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background}
+      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season}
         onBackgroundError={() => { setBackground(null); applyUrl(""); setStatus("Không tải được hình nền (link có thể chặn truy cập)."); }} />
 
       <Button variant="waterIcon" size="icon" className="water-hide-toggle" onClick={() => setHidden((v) => !v)}
@@ -156,6 +163,12 @@ function Index() {
             </Button>
           </form>
           {status && <span className="water-ai-status" role="status">{status}</span>}
+          <Button variant="water" onClick={() => setLighting((v) => LIGHT_ORDER[(LIGHT_ORDER.indexOf(v) + 1) % 4])} aria-label="Đổi ánh sáng">
+            <Sun size={17} strokeWidth={1.8} /><span>{LIGHT_LABEL[lighting]}</span>
+          </Button>
+          <Button variant="water" onClick={() => setSeason((v) => SEASON_ORDER[(SEASON_ORDER.indexOf(v) + 1) % 5])} aria-label="Đổi mùa">
+            <Leaf size={17} strokeWidth={1.8} /><span>{SEASON_LABEL[season]}</span>
+          </Button>
           <Button variant="water" onClick={() => setRain((value) => !value)} aria-pressed={rain} aria-label={rain ? "Turn rain off" : "Turn rain on"}>
             <CloudRain size={17} strokeWidth={1.8} />
             <span>Rain</span>
