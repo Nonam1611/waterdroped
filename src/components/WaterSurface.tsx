@@ -24,6 +24,10 @@ uniform int uRippleCount;
 uniform vec4 uRipples[32];
 uniform float uSpeed, uFreq, uDecay, uReflect, uSplash, uRefract;
 uniform vec3 uTint;
+uniform vec3 uLightColor, uAmbient, uPartColor;
+uniform vec2 uSunPos;
+uniform float uSunSize, uPartAmount, uPartFall, uCaustic, uFrost;
+float hash2(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
 
 vec2 cover(vec2 uv) {
   float screenRatio = uResolution.x / uResolution.y;
@@ -40,6 +44,7 @@ void wave(vec2 src, float age, float strength, vec2 aspect, inout vec2 normal, i
   float radius = 0.012 + age * 0.235 * uSpeed;
   float off = dist - radius;
   float envelopeWidth = 0.033 + age * 0.008;
+  if (abs(off) > envelopeWidth * 2.6) return;
   float envelope = exp(-pow(off / envelopeWidth, 2.0) * 0.95);
   if (envelope < 0.002) return;
   float oscillation = off * 130.0 * uFreq;
@@ -71,17 +76,19 @@ void main() {
     wave(p, age, ripple.w, aspect, normal, crests, troughs);
     // Edge reflections: mirrored sources bounce waves back from each wall.
     float r = ripple.w * uReflect;
-    wave(vec2(-p.x, p.y), age, r, aspect, normal, crests, troughs);
-    wave(vec2(2.0 - p.x, p.y), age, r, aspect, normal, crests, troughs);
-    wave(vec2(p.x, -p.y), age, r, aspect, normal, crests, troughs);
-    wave(vec2(p.x, 2.0 - p.y), age, r, aspect, normal, crests, troughs);
+    if (r > 0.04) {
+      wave(vec2(-p.x, p.y), age, r, aspect, normal, crests, troughs);
+      wave(vec2(2.0 - p.x, p.y), age, r, aspect, normal, crests, troughs);
+      wave(vec2(p.x, -p.y), age, r, aspect, normal, crests, troughs);
+      wave(vec2(p.x, 2.0 - p.y), age, r, aspect, normal, crests, troughs);
+    }
 
     vec2 delta = (vUv - p) * aspect;
     float dist = length(delta);
     sparkle += exp(-dist * 110.0) * exp(-age * 12.0) * ripple.w;
 
     // Splash: droplets thrown outward on a ballistic arc, then falling back.
-    if (age < 0.7) {
+    if (age < 0.7 && dist < 0.2) {
       for (int k = 0; k < 14; k++) {
         float fk = float(k);
         float seed = ripple.z * 13.7 + fk * 7.31;
@@ -127,6 +134,18 @@ void main() {
   float glint = pow(max(0.0, dot(normalize(vec3(-normal * 1.5, 1.0)), normalize(vec3(-0.4, 0.55, 0.75)))), 22.0);
   color += vec3(0.12, 0.23, 0.23) * glint * min(troughs, 1.0) * 0.32;
 
+  // Summer caustics.
+  if (uCaustic > 0.0) {
+    vec2 cq = refracted * 14.0;
+    float ca = sin(cq.x + sin(cq.y * 1.3 + uTime * 0.7)) * sin(cq.y + sin(cq.x * 1.1 - uTime * 0.6));
+    color += uLightColor * pow(abs(ca), 6.0) * uCaustic * 0.22;
+  }
+  // Day/night lighting and sun/moon reflection on the surface.
+  color *= uAmbient;
+  vec2 sd = (vUv - uSunPos + normal * 0.06) * aspect;
+  float sunSpot = exp(-length(sd) * uSunSize) + exp(-length(sd * vec2(1.0, 0.35)) * uSunSize * 2.2) * 0.35;
+  color += uLightColor * sunSpot * (0.55 + min(troughs, 1.0) * 0.6);
+  color += uLightColor * glint * min(troughs, 1.0) * 0.25;
   // Basin depth: deeper center absorbs red/green light (Beer-Lambert).
   float depth = smoothstep(0.75, 0.0, length((vUv - 0.5) * vec2(0.95, 0.8)));
   color *= exp(-vec3(0.55, 0.18, 0.12) * depth * 0.6);
@@ -135,6 +154,32 @@ void main() {
   // Splash droplets and their shadows.
   color *= 1.0 - min(shadow * uSplash, 1.0) * 0.25;
   color = mix(color, vec3(0.85, 0.97, 0.97), min(splash * uSplash, 1.0) * 0.8);
+  // Seasonal particles: petals / leaves float, snow falls.
+  if (uPartAmount > 0.0) {
+    for (int l = 0; l < 3; l++) {
+      float fl = float(l);
+      float sc = 5.0 + fl * 3.0;
+      vec2 q = vUv * aspect * sc + normal * 0.4;
+      q.y += uTime * uPartFall * (0.6 + fl * 0.3);
+      q.x += sin(uTime * 0.3 + fl) * 0.4;
+      vec2 cell = floor(q);
+      float h = hash2(cell + fl * 17.0);
+      if (h > uPartAmount) continue;
+      vec2 f = fract(q) - 0.5 - (vec2(hash2(cell + 3.1), hash2(cell + 7.7)) - 0.5) * 0.6;
+      float a = h * 6.28 + uTime * (h - 0.5);
+      f = mat2(cos(a), -sin(a), sin(a), cos(a)) * f;
+      float shape = length(f * vec2(1.0, uPartFall > 0.5 ? 1.0 : 1.9));
+      float sz = 0.05 + h * 0.06;
+      float m = smoothstep(sz, sz * 0.5, shape);
+      color = mix(color * (1.0 - smoothstep(sz * 1.6, sz, length(f + 0.03)) * 0.15), uPartColor * (0.7 + 0.5 * uAmbient), m * 0.9);
+    }
+  }
+  // Winter frost at the edges.
+  if (uFrost > 0.0) {
+    float e = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+    float frost = smoothstep(0.09, 0.0, e + (hash2(floor(vUv * 220.0)) - 0.5) * 0.03);
+    color = mix(color, vec3(0.88, 0.95, 1.0), frost * uFrost);
+  }
   gl_FragColor = vec4(color, 1.0);
 }`;
 
@@ -154,9 +199,27 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return shader;
 }
 
+export type Lighting = "default" | "day" | "sunset" | "night";
+export type Season = "none" | "spring" | "summer" | "autumn" | "winter";
+const LIGHTS: Record<Lighting, { color: number[]; ambient: number[]; sun: number[]; size: number }> = {
+  default: { color: [0, 0, 0], ambient: [1, 1, 1], sun: [0.8, 0.85], size: 60 },
+  day: { color: [0.55, 0.5, 0.38], ambient: [1.05, 1.04, 1.0], sun: [0.78, 0.82], size: 14 },
+  sunset: { color: [0.85, 0.42, 0.2], ambient: [0.95, 0.7, 0.6], sun: [0.25, 0.9], size: 10 },
+  night: { color: [0.55, 0.62, 0.75], ambient: [0.22, 0.28, 0.42], sun: [0.7, 0.8], size: 22 },
+};
+const SEASONS: Record<Season, { color: number[]; amount: number; fall: number; caustic: number; frost: number }> = {
+  none: { color: [1, 1, 1], amount: 0, fall: 0, caustic: 0, frost: 0 },
+  spring: { color: [1, 0.72, 0.82], amount: 0.12, fall: 0.06, caustic: 0.3, frost: 0 },
+  summer: { color: [1, 1, 1], amount: 0, fall: 0, caustic: 1, frost: 0 },
+  autumn: { color: [0.95, 0.5, 0.15], amount: 0.1, fall: 0.05, caustic: 0.2, frost: 0 },
+  winter: { color: [0.97, 0.98, 1], amount: 0.22, fall: 0.9, caustic: 0, frost: 0.6 },
+};
+
 export type WaterBackground = { url: string; kind: "image" | "video" };
 
-export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError }: { rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void }) {
+export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none" }: { lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void }) {
+  const sceneRef = useRef({ lighting, season });
+  sceneRef.current = { lighting, season };
   const paramsRef = useRef(params);
   useEffect(() => { paramsRef.current = params; }, [params]);
   const bgRef = useRef(background);
@@ -199,6 +262,9 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     const ripplesUniform = gl.getUniformLocation(program, "uRipples[0]");
     const u = (n: string) => gl.getUniformLocation(program, n);
     const uSpeed = u("uSpeed"), uFreq = u("uFreq"), uDecay = u("uDecay"), uReflect = u("uReflect"), uSplash = u("uSplash"), uRefract = u("uRefract"), uTint = u("uTint");
+    const uLightColor = u("uLightColor"), uAmbient = u("uAmbient"), uSunPos = u("uSunPos"), uSunSize = u("uSunSize"), uPartColor = u("uPartColor"), uPartAmount = u("uPartAmount"), uPartFall = u("uPartFall"), uCaustic = u("uCaustic"), uFrost = u("uFrost");
+    const data = new Float32Array(MAX_RIPPLES * 4);
+    let videoFresh = true;
     const texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -284,6 +350,10 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
         const v = document.createElement("video");
         v.crossOrigin = "anonymous"; v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true;
         v.src = url;
+        const rvfc = (v as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }).requestVideoFrameCallback;
+        if (rvfc) { const tick = () => { if (video !== v) return; videoFresh = true; rvfc.call(v, tick); }; rvfc.call(v, tick); }
+        let lastT = -1;
+        if (!rvfc) v.ontimeupdate = null, (v as unknown as { _poll: () => void })._poll = () => { if (v.currentTime !== lastT) { lastT = v.currentTime; videoFresh = true; } };
         v.onloadeddata = () => {
           if (disposed || video !== v) return;
           try { upload(v, v.videoWidth, v.videoHeight); } catch { fail(); }
@@ -308,10 +378,11 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     const frame = () => {
       animation = requestAnimationFrame(frame);
       if (!loaded || document.hidden) return;
-      if (video && video.readyState >= 2) {
+      const poll = (video as unknown as { _poll?: () => void } | null)?._poll; poll?.();
+      if (video && video.readyState >= 2 && videoFresh) {
+        videoFresh = false;
         try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video); } catch { /* tainted */ }
       }
-      resize();
       const now = clock();
       ripples = ripples.filter((ripple) => now - ripple.born < LIFETIME);
       pointers.forEach((pointer) => {
@@ -330,7 +401,10 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       gl.uniform1f(uReflect, pr.reflection); gl.uniform1f(uSplash, pr.splash); gl.uniform1f(uRefract, pr.refraction);
       gl.uniform3f(uTint, pr.tint[0], pr.tint[1], pr.tint[2]);
       gl.uniform1i(count, ripples.length);
-      const data = new Float32Array(MAX_RIPPLES * 4);
+      const sc = sceneRef.current, L = LIGHTS[sc.lighting], S = SEASONS[sc.season];
+      gl.uniform3fv(uLightColor, L.color); gl.uniform3fv(uAmbient, L.ambient); gl.uniform2fv(uSunPos, L.sun); gl.uniform1f(uSunSize, L.size);
+      gl.uniform3fv(uPartColor, S.color); gl.uniform1f(uPartAmount, S.amount); gl.uniform1f(uPartFall, S.fall); gl.uniform1f(uCaustic, S.caustic); gl.uniform1f(uFrost, S.frost);
+      data.fill(0);
       ripples.forEach((ripple, index) => data.set([ripple.x, ripple.y, ripple.born, ripple.strength], index * 4));
       gl.uniform4fv(ripplesUniform, data);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
