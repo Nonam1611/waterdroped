@@ -177,7 +177,7 @@ void main() {
   // Winter frost at the edges.
   if (uFrost > 0.0) {
     float e = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-    float frost = smoothstep(0.09, 0.0, e + (hash2(floor(vUv * 220.0)) - 0.5) * 0.03);
+    float frost = smoothstep(0.06, 0.0, e + sin(vUv.x * 90.0) * sin(vUv.y * 70.0) * 0.012);
     color = mix(color, vec3(0.88, 0.95, 1.0), frost * uFrost);
   }
   gl_FragColor = vec4(color, 1.0);
