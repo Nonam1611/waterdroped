@@ -140,3 +140,8 @@
 .water-auth-card h1 { font-size: 1.6rem; font-weight: 500; }
 .water-auth-card input { padding: .7rem .9rem; border-radius: .7rem; background: color-mix(in oklch, var(--foreground) 8%, transparent); border: 1px solid color-mix(in oklch, var(--foreground) 15%, transparent); color: inherit; outline: none; }
 .water-auth-switch { font-size: .85rem; opacity: .8; text-decoration: underline; }
+
+.water-physics { flex-basis: 100%; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; border-radius: 1rem; background: color-mix(in oklch, var(--background) 45%, transparent); backdrop-filter: blur(14px); border: 1px solid color-mix(in oklch, var(--foreground) 14%, transparent); }
+.water-physics-row { display: grid; grid-template-columns: 7.5rem 1fr 3rem; align-items: center; gap: 0.6rem; font-size: 0.8rem; color: var(--foreground); }
+.water-physics-row input { accent-color: var(--primary); width: 100%; }
+.water-physics-row output { text-align: right; font-variant-numeric: tabular-nums; opacity: 0.8; }

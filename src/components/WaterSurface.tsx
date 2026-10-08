@@ -22,6 +22,7 @@ uniform vec2 uImageSize;
 uniform float uTime;
 uniform int uRippleCount;
 uniform vec4 uRipples[32];
+uniform float uStrength, uWind;
 uniform float uSpeed, uFreq, uDecay, uReflect, uSplash, uRefract;
 uniform vec3 uTint;
 uniform vec3 uLightColor, uAmbient, uPartColor, uSeasonTint;
@@ -49,7 +50,7 @@ void wave(vec2 src, float age, float strength, vec2 aspect, inout vec2 normal, i
   if (envelope < 0.002) return;
   float oscillation = off * 130.0 * uFreq;
   float decay = exp(-age * 0.72 * uDecay) * smoothstep(5.0, 3.5, age);
-  float force = strength * envelope * decay;
+  float force = strength * envelope * decay * uStrength;
   vec2 direction = delta / max(dist, 0.0001);
   normal += direction * cos(oscillation) * force;
   crests += sin(oscillation) * force;
@@ -115,6 +116,10 @@ void main() {
     sin(vUv.y * 27.0 + drift) * cos(vUv.x * 18.0 - drift * 0.6),
     cos(vUv.x * 24.0 + drift * 0.8) * sin(vUv.y * 17.0 + drift * 0.4)
   ) * 0.0017;
+  float wt = uTime * (0.6 + uWind * 1.4);
+  vec2 windRip = vec2(sin(vUv.x * 46.0 - wt * 2.2 + sin(vUv.y * 9.0 + wt * 0.5) * 1.5), 0.35 * sin(vUv.y * 38.0 + vUv.x * 7.0 - wt * 1.7)) * 0.0022 * uWind;
+  slowMotion += windRip;
+  normal += windRip * 9.0;
   vec2 refracted = cover(vUv + slowMotion + normal * 0.016 * uRefract);
   vec3 bed = texture2D(uTexture, clamp(refracted, 0.001, 0.999)).rgb;
 
@@ -215,11 +220,15 @@ const SEASONS: Record<Season, { color: number[]; amount: number; fall: number; c
   winter: { color: [0.97, 0.98, 1], amount: 0.22, fall: 0.9, caustic: 0, frost: 0.6 , tint: [0.9, 0.97, 1.08] },
 };
 
+export type WaterPhysics = { strength: number; speed: number; refraction: number; wind: number };
+export const DEFAULT_PHYSICS: WaterPhysics = { strength: 1, speed: 1, refraction: 1, wind: 0 };
 export type WaterBackground = { url: string; kind: "image" | "video" };
 
-export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none" }: { lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void }) {
+export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none", physics = DEFAULT_PHYSICS }: { physics?: WaterPhysics; lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void }) {
   const sceneRef = useRef({ lighting, season });
   sceneRef.current = { lighting, season };
+  const physRef = useRef(physics);
+  physRef.current = physics;
   const paramsRef = useRef(params);
   useEffect(() => { paramsRef.current = params; }, [params]);
   const bgRef = useRef(background);
@@ -261,7 +270,8 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     const count = gl.getUniformLocation(program, "uRippleCount");
     const ripplesUniform = gl.getUniformLocation(program, "uRipples[0]");
     const u = (n: string) => gl.getUniformLocation(program, n);
-    const uSpeed = u("uSpeed"), uFreq = u("uFreq"), uDecay = u("uDecay"), uReflect = u("uReflect"), uSplash = u("uSplash"), uRefract = u("uRefract"), uTint = u("uTint");
+    const uSpeed = u("uSpeed"), uFreq = u("uFreq"), uDecay = u("uDecay"), uReflect = u("uReflect"), uSplash = u("uSplash"), uRefract = u("uRefract"), uTint = u("uTint"), uStrength = u("uStrength"), uWind = u("uWind");
+    const ph = { ...physRef.current };
     const uLightColor = u("uLightColor"), uAmbient = u("uAmbient"), uSunPos = u("uSunPos"), uSunSize = u("uSunSize"), uPartColor = u("uPartColor"), uPartAmount = u("uPartAmount"), uPartFall = u("uPartFall"), uCaustic = u("uCaustic"), uFrost = u("uFrost"), uSeasonTint = u("uSeasonTint");
     const data = new Float32Array(MAX_RIPPLES * 4);
     let videoFresh = true;
@@ -397,8 +407,11 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       }
       gl.uniform1f(time, now);
       const pr = paramsRef.current;
-      gl.uniform1f(uSpeed, pr.speed); gl.uniform1f(uFreq, pr.frequency); gl.uniform1f(uDecay, pr.decay);
-      gl.uniform1f(uReflect, pr.reflection); gl.uniform1f(uSplash, pr.splash); gl.uniform1f(uRefract, pr.refraction);
+      const tg = physRef.current;
+      (Object.keys(ph) as (keyof WaterPhysics)[]).forEach((k) => { ph[k] += (tg[k] - ph[k]) * 0.08; });
+      gl.uniform1f(uStrength, ph.strength); gl.uniform1f(uWind, ph.wind);
+      gl.uniform1f(uSpeed, pr.speed * ph.speed); gl.uniform1f(uFreq, pr.frequency); gl.uniform1f(uDecay, pr.decay);
+      gl.uniform1f(uReflect, pr.reflection); gl.uniform1f(uSplash, pr.splash); gl.uniform1f(uRefract, pr.refraction * ph.refraction);
       gl.uniform3f(uTint, pr.tint[0], pr.tint[1], pr.tint[2]);
       gl.uniform1i(count, ripples.length);
       const sc = sceneRef.current, L = LIGHTS[sc.lighting], S = SEASONS[sc.season];
