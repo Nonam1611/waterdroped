@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { CloudRain, Eye, EyeOff, Film, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves, Sun, Leaf, SlidersHorizontal } from "lucide-react";
+import { CloudRain, Eye, EyeOff, Volume2, VolumeX, Film, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves, Sun, Leaf, SlidersHorizontal } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, type Quality, DEFAULT_PHYSICS } from "@/components/WaterSurface";
@@ -67,6 +67,21 @@ function Index() {
   const [showFps, setShowFps] = useState(false);
   const [fps, setFps] = useState("");
   const [foam, setFoam] = useState(1);
+  const [sound, setSound] = useState(false);
+  useEffect(() => {
+    if (!sound) return;
+    let audio: typeof import("@/lib/water-audio") | null = null;
+    let rainT: ReturnType<typeof setTimeout>;
+    const onDown = (e: PointerEvent) => { if ((e.target as Element)?.classList?.contains("water-canvas")) audio?.plink(1); };
+    import("@/lib/water-audio").then((m) => { audio = m; m.startAudio(); });
+    window.addEventListener("pointerdown", onDown);
+    const tick = () => { if (rainRef2.current) audio?.plink(0.35); rainT = setTimeout(tick, 250 + Math.random() * 600); };
+    tick();
+    return () => { window.removeEventListener("pointerdown", onDown); clearTimeout(rainT); audio?.stopAudio(); };
+  }, [sound]);
+  const rainRef2 = useRef(false);
+  rainRef2.current = rain;
+  useEffect(() => { if (sound) import("@/lib/water-audio").then((m) => m.setRainSound(rain)); }, [rain, sound]);
   const showFpsRef = useRef(false);
   showFpsRef.current = showFps;
 
@@ -96,6 +111,11 @@ function Index() {
       <Button variant="waterIcon" size="icon" className="water-hide-toggle" onClick={() => setHidden((v) => !v)}
         aria-label={hidden ? "Hiện giao diện" : "Ẩn giao diện"} title={hidden ? "Hiện giao diện" : "Ẩn giao diện"}>
         {hidden ? <Eye size={17} strokeWidth={1.8} /> : <EyeOff size={17} strokeWidth={1.8} />}
+      </Button>
+
+      <Button variant="waterIcon" size="icon" className="water-sound-toggle" onClick={() => setSound((v) => !v)} aria-pressed={sound}
+        aria-label={sound ? "Tắt âm thanh" : "Bật âm thanh"} title={sound ? "Tắt âm thanh" : "Bật âm thanh"}>
+        {sound ? <Volume2 size={17} strokeWidth={1.8} /> : <VolumeX size={17} strokeWidth={1.8} />}
       </Button>
 
       <AccountPanel params={params} bgUrl={background?.url ?? null} onStatus={setStatus}
