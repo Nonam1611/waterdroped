@@ -243,7 +243,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const gl = canvas.getContext("webgl", { alpha: false, antialias: false, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
     if (!gl) return;
     const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource);
     const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
