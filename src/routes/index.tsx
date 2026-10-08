@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { CloudRain, Eye, EyeOff, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves, Sun, Leaf, SlidersHorizontal } from "lucide-react";
+import { CloudRain, Eye, EyeOff, Film, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves, Sun, Leaf, SlidersHorizontal } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, DEFAULT_PHYSICS } from "@/components/WaterSurface";
@@ -62,6 +62,7 @@ function Index() {
   const [hidden, setHidden] = useState(false);
   const [physics, setPhysics] = useState<WaterPhysics>(DEFAULT_PHYSICS);
   const [physOpen, setPhysOpen] = useState(false);
+  const [gifBusy, setGifBusy] = useState(false);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -187,6 +188,22 @@ function Index() {
               <Button variant="water" onClick={() => setPhysics(DEFAULT_PHYSICS)}><RotateCcw size={16} /><span>Reset Physics</span></Button>
             </div>
           )}
+          <Button variant="water" disabled={gifBusy} aria-label="Tạo GIF 5 giây" onClick={async () => {
+            const cv = document.querySelector<HTMLCanvasElement>(".water-canvas");
+            if (!cv) return;
+            setGifBusy(true);
+            try {
+              const { recordGif } = await import("@/lib/record-gif");
+              const blob = await recordGif(cv, 5, 10, 360, (p) => setStatus(`Đang quay GIF… ${Math.round(p * 100)}%`));
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a"); a.href = url; a.download = "stillwater.gif"; a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 10000);
+              setStatus("Đã tạo GIF (tải về máy, không lưu trên mạng)");
+            } catch { setStatus("Không tạo được GIF (nền từ link có thể chặn)."); }
+            finally { setGifBusy(false); }
+          }}>
+            <Film size={17} strokeWidth={1.8} /><span>{gifBusy ? "Đang quay…" : "GIF 5s"}</span>
+          </Button>
           <Button variant="water" onClick={() => setRain((value) => !value)} aria-pressed={rain} aria-label={rain ? "Turn rain off" : "Turn rain on"}>
             <CloudRain size={17} strokeWidth={1.8} />
             <span>Rain</span>
