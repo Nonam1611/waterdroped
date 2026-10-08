@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { CloudRain, Eye, EyeOff, Film, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves, Sun, Leaf, SlidersHorizontal } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
-import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, DEFAULT_PHYSICS } from "@/components/WaterSurface";
+import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, type Quality, DEFAULT_PHYSICS } from "@/components/WaterSurface";
 import { AccountPanel } from "@/components/AccountPanel";
 import { generateWaterParams } from "@/lib/water-ai.functions";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
@@ -63,6 +63,12 @@ function Index() {
   const [physics, setPhysics] = useState<WaterPhysics>(DEFAULT_PHYSICS);
   const [physOpen, setPhysOpen] = useState(false);
   const [gifBusy, setGifBusy] = useState(false);
+  const [quality, setQuality] = useState<Quality>("auto");
+  const [showFps, setShowFps] = useState(false);
+  const [fps, setFps] = useState("");
+  const [foam, setFoam] = useState(1);
+  const showFpsRef = useRef(false);
+  showFpsRef.current = showFps;
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -82,9 +88,11 @@ function Index() {
 
   return (
     <main className={`water-app ${hidden ? "ui-hidden" : ""}`}>
-      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season} physics={physics}
+      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season} physics={physics} quality={quality} foam={foam}
+        onFps={(f, l) => { if (showFpsRef.current) setFps(`${f} FPS · ${l.toUpperCase()}`); }}
         onBackgroundError={() => { setBackground(null); applyUrl(""); setStatus("Không tải được hình nền (link có thể chặn truy cập)."); }} />
 
+      {showFps && fps && <span className="water-fps">{fps}</span>}
       <Button variant="waterIcon" size="icon" className="water-hide-toggle" onClick={() => setHidden((v) => !v)}
         aria-label={hidden ? "Hiện giao diện" : "Ẩn giao diện"} title={hidden ? "Hiện giao diện" : "Ẩn giao diện"}>
         {hidden ? <Eye size={17} strokeWidth={1.8} /> : <EyeOff size={17} strokeWidth={1.8} />}
@@ -185,6 +193,18 @@ function Index() {
                   <output>{physics[k].toFixed(2)}×</output>
                 </label>
               ))}
+              <label className="water-physics-row">
+                <span>Foam</span>
+                <input type="range" min={0} max={2} step={0.01} value={foam} onChange={(e) => setFoam(Number(e.target.value))} />
+                <output>{foam.toFixed(2)}×</output>
+              </label>
+              <span className="water-tools-label">QUALITY</span>
+              <div className="water-bg-row">
+                {(["auto", "low", "medium", "high", "ultra"] as const).map((q) => (
+                  <Button key={q} variant="water" className="water-q" aria-pressed={quality === q} onClick={() => setQuality(q)}>{q === "auto" ? "Auto" : q[0]!.toUpperCase() + q.slice(1)}</Button>
+                ))}
+              </div>
+              <label className="water-physics-row"><span>FPS counter</span><input type="checkbox" checked={showFps} onChange={(e) => { setShowFps(e.target.checked); if (!e.target.checked) setFps(""); }} /></label>
               <Button variant="water" onClick={() => setPhysics(DEFAULT_PHYSICS)}><RotateCcw size={16} /><span>Reset Physics</span></Button>
             </div>
           )}

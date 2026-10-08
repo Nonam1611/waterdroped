@@ -22,7 +22,7 @@ uniform vec2 uImageSize;
 uniform float uTime;
 uniform int uRippleCount;
 uniform vec4 uRipples[32];
-uniform float uStrength, uWind;
+uniform float uStrength, uWind, uFoam;
 uniform float uSpeed, uFreq, uDecay, uReflect, uSplash, uRefract;
 uniform vec3 uTint;
 uniform vec3 uLightColor, uAmbient, uPartColor, uSeasonTint;
@@ -139,6 +139,13 @@ void main() {
   float glint = pow(max(0.0, dot(normalize(vec3(-normal * 1.5, 1.0)), normalize(vec3(-0.4, 0.55, 0.75)))), 22.0);
   color += vec3(0.12, 0.23, 0.23) * glint * min(troughs, 1.0) * 0.32;
 
+  // Foam: whitecaps on strong crests and wind-blown water.
+  if (uFoam > 0.0) {
+    float fn = 0.5 + 0.5 * sin(vUv.x * 190.0 + sin(vUv.y * 60.0 + uTime) * 3.0) * sin(vUv.y * 170.0 - uTime * 1.3 + sin(vUv.x * 50.0) * 2.0);
+    float foam = smoothstep(0.28, 0.85, max(crests, 0.0) + troughs * 0.25) * fn;
+    foam += smoothstep(0.75, 1.0, length(windRip) / 0.0026) * uWind * 0.45 * fn;
+    color = mix(color, vec3(0.9, 0.96, 0.96), clamp(foam * uFoam, 0.0, 0.8));
+  }
   // Summer caustics.
   if (uCaustic > 0.0) {
     vec2 cq = refracted * 14.0;
@@ -221,14 +228,19 @@ const SEASONS: Record<Season, { color: number[]; amount: number; fall: number; c
 };
 
 export type WaterPhysics = { strength: number; speed: number; refraction: number; wind: number };
+export type Quality = "auto" | "low" | "medium" | "high" | "ultra";
+const QLEVELS = ["low", "medium", "high", "ultra"] as const;
+const QCFG = { low: { dpr: 0.6, max: 12 }, medium: { dpr: 1, max: 20 }, high: { dpr: 1.5, max: 32 }, ultra: { dpr: 2, max: 32 } };
 export const DEFAULT_PHYSICS: WaterPhysics = { strength: 1, speed: 1, refraction: 1, wind: 0 };
 export type WaterBackground = { url: string; kind: "image" | "video" };
 
-export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none", physics = DEFAULT_PHYSICS }: { physics?: WaterPhysics; lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void }) {
+export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none", physics = DEFAULT_PHYSICS, quality = "auto", foam = 1, onFps }: { quality?: Quality; foam?: number; onFps?: (fps: number, level: Exclude<Quality, "auto">) => void; physics?: WaterPhysics; lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void }) {
   const sceneRef = useRef({ lighting, season });
   sceneRef.current = { lighting, season };
   const physRef = useRef(physics);
   physRef.current = physics;
+  const qRef = useRef({ quality, foam, onFps });
+  qRef.current = { quality, foam, onFps };
   const paramsRef = useRef(params);
   useEffect(() => { paramsRef.current = params; }, [params]);
   const bgRef = useRef(background);
@@ -306,6 +318,20 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       canvas.setPointerCapture(event.pointerId);
       const { x, y } = coords(event);
       const now = clock();
+      const q = qRef.current;
+      if (q.quality !== "auto" && q.quality !== level) { level = q.quality; resize(); }
+      frames++;
+      const pn = performance.now();
+      if (pn - fpsAt >= 1000) {
+        const fps = Math.round(frames * 1000 / (pn - fpsAt)); frames = 0; fpsAt = pn;
+        if (q.quality === "auto") {
+          const i = QLEVELS.indexOf(level);
+          if (fps < 45 && i > 0) { level = QLEVELS[i - 1]!; resize(); good = 0; }
+          else if (fps >= 57 && i < 2 && ++good >= 3) { level = QLEVELS[i + 1]!; resize(); good = 0; }
+        }
+        q.onFps?.(fps, level);
+      }
+      gl.uniform1f(uFoam, q.foam);
       pointers.set(event.pointerId, { x, y, down: now, last: now, moved: false });
       add(x, y, 0.92);
     };
@@ -329,8 +355,11 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("pointercancel", up);
 
+    let level: (typeof QLEVELS)[number] = qRef.current.quality === "auto" ? (window.innerWidth < 700 ? "medium" : "high") : qRef.current.quality;
+    let frames = 0, fpsAt = performance.now(), good = 0;
+    const uFoam = gl.getUniformLocation(program, "uFoam");
     const resize = () => {
-      const ratio = Math.min(window.devicePixelRatio || 1, window.innerWidth < 700 ? 1.25 : 1.5);
+      const ratio = Math.min(window.devicePixelRatio || 1, QCFG[level].dpr);
       const width = Math.round(canvas.clientWidth * ratio);
       const height = Math.round(canvas.clientHeight * ratio);
       if (canvas.width !== width || canvas.height !== height) {
@@ -395,6 +424,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       }
       const now = clock();
       ripples = ripples.filter((ripple) => now - ripple.born < LIFETIME);
+      if (ripples.length > QCFG[level].max) ripples = ripples.slice(-QCFG[level].max);
       pointers.forEach((pointer) => {
         if (now - pointer.down > 0.2 && now - pointer.last > 0.13) {
           add(pointer.x, pointer.y, pointer.moved ? 0.52 : 0.78);
