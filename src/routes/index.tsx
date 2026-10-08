@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { CloudRain, Eye, EyeOff, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves, Sun, Leaf } from "lucide-react";
+import { CloudRain, Eye, EyeOff, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves, Sun, Leaf, SlidersHorizontal } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
-import { WaterSurface, type WaterBackground, type Lighting, type Season } from "@/components/WaterSurface";
+import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, DEFAULT_PHYSICS } from "@/components/WaterSurface";
 import { AccountPanel } from "@/components/AccountPanel";
 import { generateWaterParams } from "@/lib/water-ai.functions";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
@@ -60,6 +60,8 @@ function Index() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [hidden, setHidden] = useState(false);
+  const [physics, setPhysics] = useState<WaterPhysics>(DEFAULT_PHYSICS);
+  const [physOpen, setPhysOpen] = useState(false);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -79,7 +81,7 @@ function Index() {
 
   return (
     <main className={`water-app ${hidden ? "ui-hidden" : ""}`}>
-      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season}
+      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season} physics={physics}
         onBackgroundError={() => { setBackground(null); applyUrl(""); setStatus("Không tải được hình nền (link có thể chặn truy cập)."); }} />
 
       <Button variant="waterIcon" size="icon" className="water-hide-toggle" onClick={() => setHidden((v) => !v)}
@@ -169,6 +171,22 @@ function Index() {
           <Button variant="water" onClick={() => setSeason((v) => SEASON_ORDER[(SEASON_ORDER.indexOf(v) + 1) % 5]!)} aria-label="Đổi mùa">
             <Leaf size={17} strokeWidth={1.8} /><span>{SEASON_LABEL[season]}</span>
           </Button>
+          <Button variant="water" onClick={() => setPhysOpen((v) => !v)} aria-expanded={physOpen} aria-label="Advanced Physics">
+            <SlidersHorizontal size={17} strokeWidth={1.8} /><span>Physics</span>
+          </Button>
+          {physOpen && (
+            <div className="water-physics">
+              <span className="water-tools-label">ADVANCED PHYSICS</span>
+              {([["strength", "Wave Strength", 0.2, 2.5], ["speed", "Wave Speed", 0.4, 2], ["refraction", "Refraction", 0.3, 2.5], ["wind", "Wind", 0, 2]] as const).map(([k, label, min, max]) => (
+                <label key={k} className="water-physics-row">
+                  <span>{label}</span>
+                  <input type="range" min={min} max={max} step={0.01} value={physics[k]} onChange={(e) => setPhysics((p) => ({ ...p, [k]: Number(e.target.value) }))} />
+                  <output>{physics[k].toFixed(2)}×</output>
+                </label>
+              ))}
+              <Button variant="water" onClick={() => setPhysics(DEFAULT_PHYSICS)}><RotateCcw size={16} /><span>Reset Physics</span></Button>
+            </div>
+          )}
           <Button variant="water" onClick={() => setRain((value) => !value)} aria-pressed={rain} aria-label={rain ? "Turn rain off" : "Turn rain on"}>
             <CloudRain size={17} strokeWidth={1.8} />
             <span>Rain</span>
