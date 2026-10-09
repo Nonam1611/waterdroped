@@ -5,6 +5,9 @@ import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, type Quality, DEFAULT_PHYSICS } from "@/components/WaterSurface";
 import { AccountPanel } from "@/components/AccountPanel";
+import { DecorLayer, type DecorItem, type DecorKind } from "@/components/DecorLayer";
+import { Fish } from "lucide-react";
+const DECOR_TOOLS: [DecorKind, string][] = [["sand", "Cát"], ["starfish", "Sao biển"], ["coral", "San hô"], ["shell", "Vỏ sò"], ["moss", "Rêu"], ["algae", "Tảo"]];
 import { generateWaterParams } from "@/lib/water-ai.functions";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
 
@@ -68,6 +71,23 @@ function Index() {
   const [fps, setFps] = useState("");
   const [foam, setFoam] = useState(1);
   const [sound, setSound] = useState(false);
+  const [decorOpen, setDecorOpen] = useState(false);
+  const [decorTool, setDecorTool] = useState<DecorKind | null>(null);
+  const [decor, setDecor] = useState<DecorItem[]>([]);
+  const [fishCount, setFishCount] = useState(0);
+  useEffect(() => {
+    try { const s = JSON.parse(localStorage.getItem("sw-decor") ?? "null"); if (s) { setDecor(s.items ?? []); setFishCount(s.fish ?? 0); } } catch { /* ignore */ }
+  }, []);
+  useEffect(() => { localStorage.setItem("sw-decor", JSON.stringify({ items: decor, fish: fishCount })); }, [decor, fishCount]);
+  useEffect(() => {
+    if (!decorTool) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element)?.classList?.contains("water-canvas")) return;
+      setDecor((d) => [...d.slice(-59), { k: decorTool, x: e.clientX / innerWidth, y: e.clientY / innerHeight, s: 0.8 + Math.random() * 0.5, r: Math.random() * 6.28 * (decorTool === "coral" || decorTool === "algae" ? 0.05 : 1) }]);
+    };
+    window.addEventListener("pointerdown", onDown);
+    return () => window.removeEventListener("pointerdown", onDown);
+  }, [decorTool]);
   useEffect(() => {
     if (!sound) return;
     let audio: typeof import("@/lib/water-audio") | null = null;
@@ -106,6 +126,7 @@ function Index() {
       <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season} physics={physics} quality={quality} foam={foam}
         onFps={(f, l) => { if (showFpsRef.current) setFps(`${f} FPS · ${l.toUpperCase()}`); }}
         onBackgroundError={() => { setBackground(null); applyUrl(""); setStatus("Không tải được hình nền (link có thể chặn truy cập)."); }} />
+      <DecorLayer items={decor} fishCount={fishCount} />
 
       {showFps && fps && <span className="water-fps">{fps}</span>}
       <Button variant="waterIcon" size="icon" className="water-hide-toggle" onClick={() => setHidden((v) => !v)}
@@ -200,6 +221,29 @@ function Index() {
           <Button variant="water" onClick={() => setSeason((v) => SEASON_ORDER[(SEASON_ORDER.indexOf(v) + 1) % 5]!)} aria-label="Đổi mùa">
             <Leaf size={17} strokeWidth={1.8} /><span>{SEASON_LABEL[season]}</span>
           </Button>
+          <Button variant="water" onClick={() => setDecorOpen((v) => !v)} aria-expanded={decorOpen} aria-label="Trang trí">
+            <Fish size={17} strokeWidth={1.8} /><span>Trang trí</span>
+          </Button>
+          {decorOpen && (
+            <div className="water-physics">
+              <span className="water-tools-label">TRANG TRÍ · CHỌN RỒI CHẠM VÀO NƯỚC ĐỂ ĐẶT</span>
+              <div className="water-bg-row">
+                {DECOR_TOOLS.map(([k, label]) => (
+                  <Button key={k} variant="water" aria-pressed={decorTool === k} onClick={() => setDecorTool((v) => (v === k ? null : k))}
+                    style={decorTool === k ? { outline: "2px solid currentColor" } : undefined}><span>{label}</span></Button>
+                ))}
+              </div>
+              <label className="water-physics-row">
+                <span>Cá</span>
+                <input type="range" min={0} max={8} step={1} value={fishCount} onChange={(e) => setFishCount(Number(e.target.value))} />
+                <output>{fishCount}</output>
+              </label>
+              <div className="water-bg-row">
+                <Button variant="water" onClick={() => setDecor((d) => d.slice(0, -1))}><span>Hoàn tác</span></Button>
+                <Button variant="water" onClick={() => setDecor([])}><RotateCcw size={16} /><span>Dọn sạch đáy</span></Button>
+              </div>
+            </div>
+          )}
           <Button variant="water" onClick={() => setPhysOpen((v) => !v)} aria-expanded={physOpen} aria-label="Advanced Physics">
             <SlidersHorizontal size={17} strokeWidth={1.8} /><span>Physics</span>
           </Button>
