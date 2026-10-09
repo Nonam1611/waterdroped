@@ -1,3 +1,5 @@
 - [x] Build a responsive GPU-rendered water surface with realistic ripple lighting and interference.
 - [x] Add click, drag, hold, multitouch, and optional rain interactions.
 - [x] Verify the live experience on desktop and mobile.
+- [x] Add three one-touch Zen scenes while preserving custom backgrounds and quality controls.
+- [x] Replace wind white streaks with rolling water movement and verify both changes.

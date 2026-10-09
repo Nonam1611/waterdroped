@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, type Quality, DEFAULT_PHYSICS } from "@/components/WaterSurface";
 import { AccountPanel } from "@/components/AccountPanel";
 import { DecorLayer, type DecorItem, type DecorKind } from "@/components/DecorLayer";
-import { Fish } from "lucide-react";
+import { Fish, Trees, Shell, Moon, Check } from "lucide-react";
+import { WATER_SCENES } from "@/lib/water-scenes";
 const DECOR_TOOLS: [DecorKind, string][] = [["sand", "Cát"], ["starfish", "Sao biển"], ["coral", "San hô"], ["shell", "Vỏ sò"], ["moss", "Rêu"], ["algae", "Tảo"]];
 import { generateWaterParams } from "@/lib/water-ai.functions";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
@@ -75,6 +76,7 @@ function Index() {
   const [decorTool, setDecorTool] = useState<DecorKind | null>(null);
   const [decor, setDecor] = useState<DecorItem[]>([]);
   const [fishCount, setFishCount] = useState(0);
+  const [sceneOpen, setSceneOpen] = useState(false);
   useEffect(() => {
     try { const s = JSON.parse(localStorage.getItem("sw-decor") ?? "null"); if (s) { setDecor(s.items ?? []); setFishCount(s.fish ?? 0); } } catch { /* ignore */ }
   }, []);
@@ -138,6 +140,25 @@ function Index() {
         aria-label={sound ? "Tắt âm thanh" : "Bật âm thanh"} title={sound ? "Tắt âm thanh" : "Bật âm thanh"}>
         {sound ? <Volume2 size={17} strokeWidth={1.8} /> : <VolumeX size={17} strokeWidth={1.8} />}
       </Button>
+
+      <div className="water-scenes-panel">
+        <Button variant="waterIcon" size="icon" onClick={() => setSceneOpen((v) => !v)} aria-label="Bối cảnh" title="Bối cảnh" aria-expanded={sceneOpen}>
+          <Trees size={17} strokeWidth={1.8} />
+        </Button>
+        {sceneOpen && <div className="water-bg-menu water-scenes-menu">
+          <span className="water-tools-label">BỐI CẢNH</span>
+          {WATER_SCENES.map((scene) => <Button key={scene.id} variant="water" onClick={() => {
+            setParams(scene.params); setPhysics(scene.physics); setLighting(scene.lighting); setSeason(scene.season);
+            setFoam(scene.foam); setSound(scene.sound); setRain(scene.rain); setFishCount(scene.fish);
+            setDecor(scene.decor.map((item) => ({ ...item }))); setDecorTool(null); clearRef.current?.();
+            setSceneOpen(false); setStatus(`Đã áp dụng: ${scene.name}`);
+          }}>
+            {scene.id === "koi" ? <Trees size={17} /> : scene.id === "reef" ? <Shell size={17} /> : <Moon size={17} />}
+            <span>{scene.name}</span>
+            {params === scene.params && <Check size={15} />}
+          </Button>)}
+        </div>}
+      </div>
 
       <AccountPanel params={params} bgUrl={background?.url ?? null} onStatus={setStatus}
         onLoad={(p, bg) => { if (p) setParams(p); if (bg) detectKind(bg).then((kind) => { setBackground({ url: bg, kind }); applyUrl(bg); }); }} />
@@ -215,10 +236,10 @@ function Index() {
             </Button>
           </form>
           {status && <span className="water-ai-status" role="status">{status}</span>}
-          <Button variant="water" onClick={() => setLighting((v) => LIGHT_ORDER[(LIGHT_ORDER.indexOf(v) + 1) % 4]!)} aria-label="Đổi ánh sáng">
+          <Button variant="water" onClick={() => setLighting((v) => LIGHT_ORDER[(LIGHT_ORDER.indexOf(v) + 1) % 4] ?? "default")} aria-label="Đổi ánh sáng">
             <Sun size={17} strokeWidth={1.8} /><span>{LIGHT_LABEL[lighting]}</span>
           </Button>
-          <Button variant="water" onClick={() => setSeason((v) => SEASON_ORDER[(SEASON_ORDER.indexOf(v) + 1) % 5]!)} aria-label="Đổi mùa">
+          <Button variant="water" onClick={() => setSeason((v) => SEASON_ORDER[(SEASON_ORDER.indexOf(v) + 1) % 5] ?? "none")} aria-label="Đổi mùa">
             <Leaf size={17} strokeWidth={1.8} /><span>{SEASON_LABEL[season]}</span>
           </Button>
           <Button variant="water" onClick={() => setDecorOpen((v) => !v)} aria-expanded={decorOpen} aria-label="Trang trí">
@@ -265,7 +286,7 @@ function Index() {
               <span className="water-tools-label">QUALITY</span>
               <div className="water-bg-row">
                 {(["auto", "low", "medium", "high", "ultra"] as const).map((q) => (
-                  <Button key={q} variant="water" className="water-q" aria-pressed={quality === q} onClick={() => setQuality(q)}>{q === "auto" ? "Auto" : q[0]!.toUpperCase() + q.slice(1)}</Button>
+                  <Button key={q} variant="water" className="water-q" aria-pressed={quality === q} onClick={() => setQuality(q)}>{q === "auto" ? "Auto" : q.charAt(0).toUpperCase() + q.slice(1)}</Button>
                 ))}
               </div>
               <label className="water-physics-row"><span>FPS counter</span><input type="checkbox" checked={showFps} onChange={(e) => { setShowFps(e.target.checked); if (!e.target.checked) setFps(""); }} /></label>

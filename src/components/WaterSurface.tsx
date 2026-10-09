@@ -116,10 +116,18 @@ void main() {
     sin(vUv.y * 27.0 + drift) * cos(vUv.x * 18.0 - drift * 0.6),
     cos(vUv.x * 24.0 + drift * 0.8) * sin(vUv.y * 17.0 + drift * 0.4)
   ) * 0.0017;
-  float wt = uTime * (0.6 + uWind * 1.4);
-  vec2 windRip = vec2(sin(vUv.x * 46.0 - wt * 2.2 + sin(vUv.y * 9.0 + wt * 0.5) * 1.5), 0.35 * sin(vUv.y * 38.0 + vUv.x * 7.0 - wt * 1.7)) * 0.0022 * uWind;
-  slowMotion += windRip;
-  normal += windRip * 9.0;
+  // Broad crossing swells move the floor, rather than painting white wind bands.
+  vec2 wp = vUv * aspect;
+  float wt = uTime * (0.45 + uWind * 0.65);
+  vec2 d1 = vec2(0.94, 0.34);
+  vec2 d2 = vec2(-0.42, 0.91);
+  vec2 d3 = vec2(0.68, -0.73);
+  vec2 windSlope = (
+    d1 * cos(dot(wp, d1) * 13.0 - wt * 1.5) +
+    d2 * cos(dot(wp, d2) * 19.0 - wt * 1.1) * 0.5 +
+    d3 * cos(dot(wp, d3) * 29.0 - wt * 1.9) * 0.22
+  ) * uWind;
+  slowMotion += windSlope * 0.009 * uRefract;
   vec2 refracted = cover(vUv + slowMotion + normal * 0.016 * uRefract);
   vec3 bed = texture2D(uTexture, clamp(refracted, 0.001, 0.999)).rgb;
 
@@ -139,11 +147,10 @@ void main() {
   float glint = pow(max(0.0, dot(normalize(vec3(-normal * 1.5, 1.0)), normalize(vec3(-0.4, 0.55, 0.75)))), 22.0);
   color += vec3(0.12, 0.23, 0.23) * glint * min(troughs, 1.0) * 0.32;
 
-  // Foam: whitecaps on strong crests and wind-blown water.
+  // Foam remains on touch-generated crests, independent of wind.
   if (uFoam > 0.0) {
     float fn = 0.5 + 0.5 * sin(vUv.x * 190.0 + sin(vUv.y * 60.0 + uTime) * 3.0) * sin(vUv.y * 170.0 - uTime * 1.3 + sin(vUv.x * 50.0) * 2.0);
     float foam = smoothstep(0.28, 0.85, max(crests, 0.0) + troughs * 0.25) * fn;
-    foam += smoothstep(0.75, 1.0, length(windRip) / 0.0026) * uWind * 0.45 * fn;
     color = mix(color, vec3(0.9, 0.96, 0.96), clamp(foam * uFoam, 0.0, 0.8));
   }
   // Summer caustics.
@@ -154,7 +161,7 @@ void main() {
   }
   // Day/night lighting and sun/moon reflection on the surface.
   color *= uAmbient * uSeasonTint;
-  vec2 sd = (vUv - uSunPos + normal * 0.06) * aspect;
+  vec2 sd = (vUv - uSunPos + normal * 0.06 + windSlope * 0.008) * aspect;
   float sunSpot = exp(-length(sd) * uSunSize) + exp(-length(sd * vec2(1.0, 0.35)) * uSunSize * 2.2) * 0.35;
   color += uLightColor * sunSpot * (0.55 + min(troughs, 1.0) * 0.6);
   color += uLightColor * glint * min(troughs, 1.0) * 0.25;
@@ -318,20 +325,6 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       canvas.setPointerCapture(event.pointerId);
       const { x, y } = coords(event);
       const now = clock();
-      const q = qRef.current;
-      if (q.quality !== "auto" && q.quality !== level) { level = q.quality; resize(); }
-      frames++;
-      const pn = performance.now();
-      if (pn - fpsAt >= 1000) {
-        const fps = Math.round(frames * 1000 / (pn - fpsAt)); frames = 0; fpsAt = pn;
-        if (q.quality === "auto") {
-          const i = QLEVELS.indexOf(level);
-          if (fps < 45 && i > 0) { level = QLEVELS[i - 1]!; resize(); good = 0; }
-          else if (fps >= 57 && i < 2 && ++good >= 3) { level = QLEVELS[i + 1]!; resize(); good = 0; }
-        }
-        q.onFps?.(fps, level);
-      }
-      gl.uniform1f(uFoam, q.foam);
       pointers.set(event.pointerId, { x, y, down: now, last: now, moved: false });
       add(x, y, 0.92);
     };
@@ -417,6 +410,22 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     const frame = () => {
       animation = requestAnimationFrame(frame);
       if (!loaded || document.hidden) return;
+      const q = qRef.current;
+      if (q.quality !== "auto" && q.quality !== level) { level = q.quality; resize(); }
+      frames++;
+      const pn = performance.now();
+      if (pn - fpsAt >= 1000) {
+        const fps = Math.round(frames * 1000 / (pn - fpsAt)); frames = 0; fpsAt = pn;
+        if (q.quality === "auto") {
+          const i = QLEVELS.indexOf(level);
+          if (fps < 45 && i > 0) { level = QLEVELS[i - 1] ?? "low"; resize(); good = 0; }
+          else if (fps >= 57 && i < 2) {
+            if (++good >= 3) { level = QLEVELS[i + 1] ?? "high"; resize(); good = 0; }
+          } else { good = 0; }
+        }
+        q.onFps?.(fps, level);
+      }
+      gl.uniform1f(uFoam, q.foam);
       const poll = (video as unknown as { _poll?: () => void } | null)?._poll; poll?.();
       if (video && video.readyState >= 2 && videoFresh) {
         videoFresh = false;
