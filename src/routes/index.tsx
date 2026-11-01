@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, type Quality, DEFAULT_PHYSICS } from "@/components/WaterSurface";
 import { AccountPanel } from "@/components/AccountPanel";
 import { DecorLayer, type DecorItem, type DecorKind } from "@/components/DecorLayer";
-import { Fish, Trees, Shell, Moon, Check } from "lucide-react";
+import { Fish, Trees, Shell, Moon, Check, Tornado } from "lucide-react";
 import { WATER_SCENES } from "@/lib/water-scenes";
 const DECOR_TOOLS: [DecorKind, string][] = [["sand", "Cát"], ["starfish", "Sao biển"], ["coral", "San hô"], ["shell", "Vỏ sò"], ["moss", "Rêu"], ["algae", "Tảo"]];
 import { generateWaterParams } from "@/lib/water-ai.functions";
@@ -77,6 +77,8 @@ function Index() {
   const [decor, setDecor] = useState<DecorItem[]>([]);
   const [fishCount, setFishCount] = useState(0);
   const [sceneOpen, setSceneOpen] = useState(false);
+  const [vortexMode, setVortexMode] = useState(false);
+  const vortexShare = useRef<{ x: number; y: number; s: number }[]>([]);
   useEffect(() => {
     try { const s = JSON.parse(localStorage.getItem("sw-decor") ?? "null"); if (s) { setDecor(s.items ?? []); setFishCount(s.fish ?? 0); } } catch { /* ignore */ }
   }, []);
@@ -125,10 +127,10 @@ function Index() {
 
   return (
     <main className={`water-app ${hidden ? "ui-hidden" : ""}`}>
-      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season} physics={physics} quality={quality} foam={foam}
+      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season} physics={physics} quality={quality} foam={foam} vortex={vortexMode} vortexShared={vortexShare}
         onFps={(f, l) => { if (showFpsRef.current) setFps(`${f} FPS · ${l.toUpperCase()}`); }}
         onBackgroundError={() => { setBackground(null); applyUrl(""); setStatus("Không tải được hình nền (link có thể chặn truy cập)."); }} />
-      <DecorLayer items={decor} fishCount={fishCount} />
+      <DecorLayer items={decor} fishCount={fishCount} vortices={vortexShare} />
 
       {showFps && fps && <span className="water-fps">{fps}</span>}
       <Button variant="waterIcon" size="icon" className="water-hide-toggle" onClick={() => setHidden((v) => !v)}
@@ -313,6 +315,10 @@ function Index() {
             <CloudRain size={17} strokeWidth={1.8} />
             <span>Rain</span>
             <span className={`rain-indicator ${rain ? "is-on" : ""}`} />
+          </Button>
+          <Button variant="water" onClick={() => { setVortexMode((v) => !v); setStatus(vortexMode ? "Đã tắt chế độ xoáy" : "Xoáy nước: chạm để thả xoáy, hoặc giữ tay tại chỗ để tạo xoáy"); }} aria-pressed={vortexMode} aria-label="Chế độ xoáy nước">
+            <Tornado size={17} strokeWidth={1.8} />
+            <span>Xoáy</span>
           </Button>
         </div>
       </div>

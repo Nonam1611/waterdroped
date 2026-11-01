@@ -5,7 +5,7 @@ export type DecorItem = { k: DecorKind; x: number; y: number; s: number; r: numb
 type Fish = { x: number; y: number; a: number; v: number; hue: number; ph: number; size: number };
 
 // 2D overlay drawn beneath the water look: soft alpha + wobble mimics refraction, pointer events stay on the water canvas.
-export function DecorLayer({ items, fishCount }: { items: DecorItem[]; fishCount: number }) {
+export function DecorLayer({ items, fishCount, vortices }: { items: DecorItem[]; fishCount: number; vortices?: React.MutableRefObject<{ x: number; y: number; s: number }[]> }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -69,6 +69,10 @@ export function DecorLayer({ items, fishCount }: { items: DecorItem[]; fishCount
         let target = 40 + Math.sin(t * 0.5 + f.ph) * 10;
         f.a += Math.sin(t * 0.7 + f.ph) * 0.012;
         if (sc) { const dx = f.x - sc.x, dy = f.y - sc.y, d = Math.hypot(dx, dy); if (d < 260) { const want = Math.atan2(dy, dx); let da = want - f.a; da = Math.atan2(Math.sin(da), Math.cos(da)); f.a += da * 0.15; target = 220; } }
+        for (const v of vortices?.current ?? []) {
+          const dx = f.x - v.x * W, dy = f.y - v.y * H, d = Math.hypot(dx, dy);
+          if (d < 190 * v.s && d > 1) { const want = Math.atan2(dy, dx); let da = want - f.a; da = Math.atan2(Math.sin(da), Math.cos(da)); f.a += da * 0.12; target = Math.max(target, 200); }
+        }
         const m = 60; if (f.x < m || f.x > W - m || f.y < m || f.y > H - m) { let da = Math.atan2(H / 2 - f.y, W / 2 - f.x) - f.a; da = Math.atan2(Math.sin(da), Math.cos(da)); f.a += da * 0.04; }
         f.v += (target - f.v) * 0.06; f.x += Math.cos(f.a) * f.v / 60; f.y += Math.sin(f.a) * f.v / 60;
         const wag = Math.sin(t * (6 + f.v / 15) + f.ph) * 0.35;

@@ -3,3 +3,4 @@
 - [x] Verify the live experience on desktop and mobile.
 - [x] Add three one-touch Zen scenes while preserving custom backgrounds and quality controls.
 - [x] Replace wind white streaks with rolling water movement and verify both changes.
+- [x] Add whirlpool/vortex interaction: hold to spin a vortex, vortex-mode tap to place one, fish flee the swirl.

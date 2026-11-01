@@ -28,6 +28,8 @@ uniform vec3 uTint;
 uniform vec3 uLightColor, uAmbient, uPartColor, uSeasonTint;
 uniform vec2 uSunPos;
 uniform float uSunSize, uPartAmount, uPartFall, uCaustic, uFrost;
+uniform vec4 uVortex[3];
+uniform int uVortexCount;
 float hash2(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
 
 vec2 cover(vec2 uv) {
@@ -128,6 +130,18 @@ void main() {
     d3 * cos(dot(wp, d3) * 29.0 - wt * 1.9) * 0.22
   ) * uWind;
   slowMotion += windSlope * 0.009 * uRefract;
+  // Vortices: tangential swirl drags the refracted floor around a center.
+  for (int v = 0; v < 3; v++) {
+    if (v >= uVortexCount) break;
+    vec4 vx = uVortex[v];
+    vec2 vd = (vUv - vx.xy) * aspect;
+    float vr = length(vd);
+    float fall = exp(-vr * 5.5);
+    vec2 tang = vec2(-vd.y, vd.x) / max(vr, 0.0001);
+    slowMotion += tang * vx.w * 0.05 * fall - (vd / max(vr, 0.0001)) * vx.w * 0.006 * fall;
+    normal += tang * vx.w * fall * sin(vr * 46.0 - uTime * 7.0) * 0.5;
+    crests += vx.w * exp(-vr * 11.0) * 0.5;
+  }
   vec2 refracted = cover(vUv + slowMotion + normal * 0.016 * uRefract);
   vec3 bed = texture2D(uTexture, clamp(refracted, 0.001, 0.999)).rgb;
 
@@ -241,7 +255,7 @@ const QCFG = { low: { dpr: 0.6, max: 12 }, medium: { dpr: 1, max: 20 }, high: { 
 export const DEFAULT_PHYSICS: WaterPhysics = { strength: 1, speed: 1, refraction: 1, wind: 0 };
 export type WaterBackground = { url: string; kind: "image" | "video" };
 
-export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none", physics = DEFAULT_PHYSICS, quality = "auto", foam = 1, onFps }: { quality?: Quality; foam?: number; onFps?: (fps: number, level: Exclude<Quality, "auto">) => void; physics?: WaterPhysics; lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void }) {
+export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none", physics = DEFAULT_PHYSICS, quality = "auto", foam = 1, onFps, vortex = false, vortexShared }: { quality?: Quality; foam?: number; onFps?: (fps: number, level: Exclude<Quality, "auto">) => void; physics?: WaterPhysics; lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void; vortex?: boolean; vortexShared?: React.MutableRefObject<{ x: number; y: number; s: number }[]> }) {
   const sceneRef = useRef({ lighting, season });
   sceneRef.current = { lighting, season };
   const physRef = useRef(physics);
@@ -258,6 +272,8 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rainRef = useRef(rain);
   useEffect(() => { rainRef.current = rain; }, [rain]);
+  const vortexModeRef = useRef(vortex);
+  vortexModeRef.current = vortex;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -293,6 +309,14 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     const ph = { ...physRef.current };
     const uLightColor = u("uLightColor"), uAmbient = u("uAmbient"), uSunPos = u("uSunPos"), uSunSize = u("uSunSize"), uPartColor = u("uPartColor"), uPartAmount = u("uPartAmount"), uPartFall = u("uPartFall"), uCaustic = u("uCaustic"), uFrost = u("uFrost"), uSeasonTint = u("uSeasonTint");
     const data = new Float32Array(MAX_RIPPLES * 4);
+    const uVortexLoc = u("uVortex[0]"), uVortexCountLoc = u("uVortexCount");
+    const vdata = new Float32Array(12);
+    type Vortex = { x: number; y: number; s: number; t: number; born: number; sticky: boolean; fed: boolean };
+    const vortices: Vortex[] = [];
+    const spawnVortex = (x: number, y: number, now: number) => {
+      if (vortices.length >= 3) vortices.shift();
+      vortices.push({ x, y, s: 0, t: 1.2, born: now, sticky: true, fed: false });
+    };
     let videoFresh = true;
     const texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
@@ -327,6 +351,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       const now = clock();
       pointers.set(event.pointerId, { x, y, down: now, last: now, moved: false });
       add(x, y, 0.92);
+      if (vortexModeRef.current) spawnVortex(x, y, now);
     };
     const move = (event: PointerEvent) => {
       const pointer = pointers.get(event.pointerId);
@@ -440,6 +465,26 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
           pointer.last = now;
         }
       });
+      // Vortices: holding still spins one up, releasing lets it wind down.
+      pointers.forEach((pointer) => {
+        if (now - pointer.down > 0.45 && !pointer.moved) {
+          let vt = vortices.find((v) => !v.sticky && Math.hypot(v.x - pointer.x, v.y - pointer.y) < 0.07);
+          if (!vt) {
+            if (vortices.length >= 3) vortices.shift();
+            vt = { x: pointer.x, y: pointer.y, s: 0, t: 0, born: now, sticky: false, fed: false };
+            vortices.push(vt);
+          }
+          vt.x += (pointer.x - vt.x) * 0.25; vt.y += (pointer.y - vt.y) * 0.25;
+          vt.t = Math.min(1.35, vt.t + 0.02); vt.fed = true;
+        }
+      });
+      for (const v of vortices) {
+        if (!v.fed) v.t = Math.max(0, v.t - 0.05);
+        if (v.sticky && now - v.born > 8) v.t = Math.max(0, v.t - 0.03);
+        v.fed = false;
+        v.s += (v.t - v.s) * 0.07;
+      }
+      for (let i = vortices.length - 1; i >= 0; i--) if (vortices[i]!.s < 0.02 && vortices[i]!.t <= 0) vortices.splice(i, 1);
       if (rainRef.current && now > rainAt) {
         add(0.06 + Math.random() * 0.88, 0.06 + Math.random() * 0.88, 0.25 + Math.random() * 0.24);
         rainAt = now + (0.25 + Math.random() * 0.58) / paramsRef.current.rain;
@@ -459,6 +504,12 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       data.fill(0);
       ripples.forEach((ripple, index) => data.set([ripple.x, ripple.y, ripple.born, ripple.strength], index * 4));
       gl.uniform4fv(ripplesUniform, data);
+      vdata.fill(0);
+      vortices.forEach((v, i) => { if (i < 3) vdata.set([v.x, v.y, v.born, v.s], i * 4); });
+      gl.uniform1i(uVortexCountLoc, Math.min(vortices.length, 3));
+      gl.uniform4fv(uVortexLoc, vdata);
+      const shared = vortexShared?.current;
+      if (shared) { shared.splice(0, shared.length); vortices.forEach((v) => shared.push({ x: v.x, y: v.y, s: v.s })); }
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     };
     animation = requestAnimationFrame(frame);
