@@ -508,7 +508,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       vortices.forEach((v, i) => { if (i < 3) vdata.set([v.x, v.y, v.born, v.s], i * 4); });
       gl.uniform1i(uVortexCountLoc, Math.min(vortices.length, 3));
       gl.uniform4fv(uVortexLoc, vdata);
-      const shared = vortexShared;
+      const shared = vortexShared?.current;
       if (shared) { shared.splice(0, shared.length); vortices.forEach((v) => shared.push({ x: v.x, y: v.y, s: v.s })); }
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     };
