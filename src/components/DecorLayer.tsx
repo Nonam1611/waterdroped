@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { getCapability } from "@/lib/device-capability";
 
 export type DecorKind = "starfish" | "coral" | "moss" | "algae" | "sand" | "shell";
 export type DecorItem = { k: DecorKind; x: number; y: number; s: number; r: number };
@@ -15,9 +16,10 @@ export function DecorLayer({ items, fishCount, vortices }: { items: DecorItem[];
   useEffect(() => {
     const c = ref.current!;
     const g = c.getContext("2d")!;
-    const fish: Fish[] = [];
+    const cap = getCapability(); // match the water canvas' limits on weak devices
+    const fish = [] as Fish[];
     let raf = 0, scare: { x: number; y: number; t: number } | null = null;
-    const resize = () => { const d = Math.min(devicePixelRatio, 1.5); c.width = innerWidth * d; c.height = innerHeight * d; g.setTransform(d, 0, 0, d, 0, 0); };
+    const resize = () => { const d = cap.decorDpr; c.width = innerWidth * d; c.height = innerHeight * d; g.setTransform(d, 0, 0, d, 0, 0); };
     resize(); addEventListener("resize", resize);
     const onDown = (e: PointerEvent) => { if ((e.target as Element)?.classList?.contains("water-canvas")) scare = { x: e.clientX, y: e.clientY, t: performance.now() }; };
     addEventListener("pointerdown", onDown);

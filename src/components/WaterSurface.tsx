@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import waterBed from "@/assets/water-bed.jpg";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
+import { getCapability } from "@/lib/device-capability";
 
 const MAX_RIPPLES = 32;
 const LIFETIME = 5;
@@ -373,11 +374,14 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("pointercancel", up);
 
-    let level: (typeof QLEVELS)[number] = qRef.current.quality === "auto" ? (window.innerWidth < 700 ? "medium" : "high") : qRef.current.quality;
+    // Weak devices start gentle and may only climb to medium; big screens get full quality.
+    const cap = getCapability();
+    let level: (typeof QLEVELS)[number] = qRef.current.quality === "auto" ? QLEVELS[cap.autoStart] ?? "medium" : qRef.current.quality;
     let frames = 0, fpsAt = performance.now(), good = 0;
     const uFoam = gl.getUniformLocation(program, "uFoam");
     const resize = () => {
-      const ratio = Math.min(window.devicePixelRatio || 1, QCFG[level].dpr);
+      // DPR is bounded by the chosen level AND by screen area, so retina/4K panels never explode the buffer.
+      const ratio = Math.min(window.devicePixelRatio || 1, QCFG[level].dpr, cap.maxDpr);
       const width = Math.round(canvas.clientWidth * ratio);
       const height = Math.round(canvas.clientHeight * ratio);
       if (canvas.width !== width || canvas.height !== height) {
@@ -444,7 +448,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
         if (q.quality === "auto") {
           const i = QLEVELS.indexOf(level);
           if (fps < 45 && i > 0) { level = QLEVELS[i - 1] ?? "low"; resize(); good = 0; }
-          else if (fps >= 57 && i < 2) {
+          else if (fps >= 57 && i < cap.autoMax) {
             if (++good >= 3) { level = QLEVELS[i + 1] ?? "high"; resize(); good = 0; }
           } else { good = 0; }
         }
