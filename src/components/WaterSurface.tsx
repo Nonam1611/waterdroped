@@ -448,7 +448,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
         if (q.quality === "auto") {
           const i = QLEVELS.indexOf(level);
           if (fps < 45 && i > 0) { level = QLEVELS[i - 1] ?? "low"; resize(); good = 0; }
-          else if (fps >= 57 && i < 2) {
+          else if (fps >= 57 && i < cap.autoMax) {
             if (++good >= 3) { level = QLEVELS[i + 1] ?? "high"; resize(); good = 0; }
           } else { good = 0; }
         }
