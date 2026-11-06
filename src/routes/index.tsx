@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, type Quality, DEFAULT_PHYSICS } from "@/components/WaterSurface";
 import { AccountPanel } from "@/components/AccountPanel";
 import { DecorLayer, type DecorItem, type DecorKind } from "@/components/DecorLayer";
-import { Fish, Trees, Shell, Moon, Check, Tornado, Sparkles, Wind } from "lucide-react";
+import { Fish, Trees, Shell, Moon, Check, Tornado, Wind } from "lucide-react";
 import { WATER_SCENES } from "@/lib/water-scenes";
 const DECOR_TOOLS: [DecorKind, string][] = [["sand", "Cát"], ["starfish", "Sao biển"], ["coral", "San hô"], ["shell", "Vỏ sò"], ["moss", "Rêu"], ["algae", "Tảo"]];
 import { generateWaterParams } from "@/lib/water-ai.functions";
