@@ -80,6 +80,7 @@ function Index() {
   const [vortexMode, setVortexMode] = useState(false);
   const [glow, setGlow] = useState(false);
   const [flow, setFlow] = useState(false);
+  const [streamMode, setStreamMode] = useState(false);
   const vortexShare = useRef<{ x: number; y: number; s: number }[]>([]);
   useEffect(() => {
     try { const s = JSON.parse(localStorage.getItem("sw-decor") ?? "null"); if (s) { setDecor(s.items ?? []); setFishCount(s.fish ?? 0); } } catch { /* ignore */ }
@@ -129,7 +130,7 @@ function Index() {
 
   return (
     <main className={`water-app ${hidden ? "ui-hidden" : ""}`}>
-      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season} physics={physics} quality={quality} foam={foam} glow={glow} flow={flow} vortex={vortexMode} vortexShared={vortexShare}
+      <WaterSurface rain={rain} clearRef={clearRef} params={params} background={background} lighting={lighting} season={season} physics={physics} quality={quality} foam={foam} glow={glow} flow={flow} streamMode={streamMode} vortex={vortexMode} vortexShared={vortexShare}
         onFps={(f, l) => { if (showFpsRef.current) setFps(`${f} FPS · ${l.toUpperCase()}`); }}
         onBackgroundError={() => { setBackground(null); applyUrl(""); setStatus("Không tải được hình nền (link có thể chặn truy cập)."); }} />
       <DecorLayer items={decor} fishCount={fishCount} vortices={vortexShare} />
@@ -217,8 +218,8 @@ function Index() {
           <span className="water-instruction-line" />
           <div>
             <span className="water-eyebrow">MAKE A MOMENT</span>
-            <p>Touch the water.</p>
-            <span className="water-subline">Tap · drag · linger</span>
+            <p>{streamMode ? "Một dòng suối êm đềm." : "Touch the water."}</p>
+            <span className="water-subline">{streamMode ? "Nước chảy từ trên xuống" : "Tap · drag · linger"}</span>
           </div>
         </div>
         <div className="water-tools">
@@ -329,6 +330,10 @@ function Index() {
           <Button variant="water" onClick={() => { setFlow((v) => !v); setStatus(flow ? "Đã tắt dòng chảy" : "Dòng chảy: vuốt dài để tạo dòng nước cuộn"); }} aria-pressed={flow} aria-label="Dòng chảy">
             <Wind size={17} strokeWidth={1.8} />
             <span>Dòng chảy</span>
+          </Button>
+          <Button variant="water" className="water-stream-toggle" onClick={() => { setStreamMode((v) => !v); setStatus(streamMode ? "Đã trở về mặt nước tĩnh" : "Đã bật chế độ Suối: dòng nước chảy từ trên xuống"); }} aria-pressed={streamMode} aria-label="Chế độ Suối" title="Chế độ Suối">
+            <Waves size={17} strokeWidth={1.8} />
+            <span>Suối</span>
           </Button>
         </div>
       </div>

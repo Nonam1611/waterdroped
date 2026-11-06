@@ -5,3 +5,4 @@
 - [x] Replace wind white streaks with rolling water movement and verify both changes.
 - [x] Add whirlpool/vortex interaction: hold to spin a vortex, vortex-mode tap to place one, fish flee the swirl.
 - [x] Add bioluminescent glow mode and swipe-driven fluid currents.
+- [x] Add a separate stream mode with smooth top-to-bottom moving water.

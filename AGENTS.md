@@ -11,3 +11,4 @@
 
 - Keep the water simulation in a client-mounted WebGL canvas with an image fallback; shader rendering and pointer state stay outside React render to maintain continuous animation.
 - Define one-touch scenes as browser-safe data in water-scenes and apply them through existing page state; this keeps presets local and preserves independent background and quality settings.
+- Keep alternate water looks as smoothly blended uniforms in the existing WebGL shader so they preserve the same canvas, backgrounds, and performance controls.
