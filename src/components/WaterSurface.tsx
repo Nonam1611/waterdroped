@@ -31,6 +31,9 @@ uniform vec2 uSunPos;
 uniform float uSunSize, uPartAmount, uPartFall, uCaustic, uFrost;
 uniform vec4 uVortex[3];
 uniform int uVortexCount;
+uniform vec4 uFlow[6];
+uniform int uFlowCount;
+uniform float uGlow;
 float hash2(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
 
 vec2 cover(vec2 uv) {
@@ -143,6 +146,22 @@ void main() {
     normal += tang * vx.w * fall * sin(vr * 46.0 - uTime * 7.0) * 0.5;
     crests += vx.w * exp(-vr * 11.0) * 0.5;
   }
+  float flowE = 0.0;
+  for (int f = 0; f < 6; f++) {
+    if (f >= uFlowCount) break;
+    vec4 fl = uFlow[f];
+    vec2 fd = (vUv - fl.xy) * aspect;
+    float mag = length(fl.zw);
+    if (mag < 0.001) continue;
+    vec2 dir = fl.zw / mag;
+    vec2 side = vec2(-dir.y, dir.x);
+    float along = dot(fd, dir), across = dot(fd, side);
+    float fall = exp(-across * across * 260.0) * exp(-along * along * 18.0);
+    float streak = 0.5 + 0.5 * sin(along * 70.0 - uTime * 9.0 + across * 40.0);
+    slowMotion -= dir * mag * 0.035 * fall * (0.6 + 0.4 * streak);
+    normal += side * mag * fall * sin(across * 90.0 + along * 30.0 - uTime * 6.0) * 0.35;
+    flowE += mag * fall * streak;
+  }
   vec2 refracted = cover(vUv + slowMotion + normal * 0.016 * uRefract);
   vec3 bed = texture2D(uTexture, clamp(refracted, 0.001, 0.999)).rgb;
 
@@ -214,6 +233,14 @@ void main() {
     float frost = smoothstep(0.06, 0.0, e + sin(vUv.x * 90.0) * sin(vUv.y * 70.0) * 0.012);
     color = mix(color, vec3(0.88, 0.95, 1.0), frost * uFrost);
   }
+  if (uGlow > 0.001) {
+    float energy = length(normal) * 1.1 + max(crests, 0.0) * 0.8 + flowE * 1.4;
+    float speck = smoothstep(0.82, 1.0, hash2(floor(vUv * uResolution / 2.5) + floor(uTime * 6.0)));
+    float lum = smoothstep(0.08, 1.6, energy) * (0.7 + 0.5 * speck);
+    vec3 dark = color * vec3(0.18, 0.26, 0.36);
+    vec3 neon = vec3(0.0, 0.96, 0.83) * lum + vec3(0.2, 0.5, 1.0) * lum * lum * 0.25;
+    color = mix(color, dark + neon, uGlow);
+  }
   gl_FragColor = vec4(color, 1.0);
 }`;
 
@@ -256,7 +283,7 @@ const QCFG = { low: { dpr: 0.6, max: 12 }, medium: { dpr: 1, max: 20 }, high: { 
 export const DEFAULT_PHYSICS: WaterPhysics = { strength: 1, speed: 1, refraction: 1, wind: 0 };
 export type WaterBackground = { url: string; kind: "image" | "video" };
 
-export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none", physics = DEFAULT_PHYSICS, quality = "auto", foam = 1, onFps, vortex = false, vortexShared }: { quality?: Quality; foam?: number; onFps?: (fps: number, level: Exclude<Quality, "auto">) => void; physics?: WaterPhysics; lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void; vortex?: boolean; vortexShared?: React.MutableRefObject<{ x: number; y: number; s: number }[]> }) {
+export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none", physics = DEFAULT_PHYSICS, quality = "auto", foam = 1, onFps, vortex = false, vortexShared, glow = false, flow = false }: { glow?: boolean; flow?: boolean; quality?: Quality; foam?: number; onFps?: (fps: number, level: Exclude<Quality, "auto">) => void; physics?: WaterPhysics; lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void; vortex?: boolean; vortexShared?: React.MutableRefObject<{ x: number; y: number; s: number }[]> }) {
   const sceneRef = useRef({ lighting, season });
   sceneRef.current = { lighting, season };
   const physRef = useRef(physics);
@@ -275,6 +302,8 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
   useEffect(() => { rainRef.current = rain; }, [rain]);
   const vortexModeRef = useRef(vortex);
   vortexModeRef.current = vortex;
+  const fxRef = useRef({ glow, flow });
+  fxRef.current = { glow, flow };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -333,7 +362,11 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     let disposed = false;
     let ripples: Ripple[] = [];
     let rainAt = 0;
-    const pointers = new Map<number, Pointer>();
+    const pointers = new Map<number, Pointer & { px: number; py: number }>();
+    let flows: { x: number; y: number; dx: number; dy: number; born: number }[] = [];
+    const uFlowL = gl.getUniformLocation(program, "uFlow[0]"), uFlowC = gl.getUniformLocation(program, "uFlowCount"), uGlowL = gl.getUniformLocation(program, "uGlow");
+    let glowV = 0;
+    const fdata = new Float32Array(24);
     const clock = () => performance.now() / 1000;
     const add = (x: number, y: number, strength: number) => {
       ripples.push({ x, y, born: clock(), strength });
@@ -350,7 +383,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       canvas.setPointerCapture(event.pointerId);
       const { x, y } = coords(event);
       const now = clock();
-      pointers.set(event.pointerId, { x, y, down: now, last: now, moved: false });
+      pointers.set(event.pointerId, { x, y, px: x, py: y, down: now, last: now, moved: false });
       add(x, y, 0.92);
       if (vortexModeRef.current) spawnVortex(x, y, now);
     };
@@ -363,6 +396,14 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       pointer.x = x;
       pointer.y = y;
       const now = clock();
+      if (fxRef.current.flow && distance > 4) {
+        const dx = (x - pointer.px) * canvas.clientWidth / 900, dy = (y - pointer.py) * canvas.clientHeight / 900;
+        const k = Math.min(1.6, Math.hypot(dx, dy) * 40);
+        const m = Math.hypot(dx, dy) || 1;
+        flows.push({ x, y, dx: dx / m * k, dy: dy / m * k, born: now });
+        if (flows.length > 6) flows.shift();
+        pointer.px = x; pointer.py = y;
+      }
       if (distance > 8 && now - pointer.last > 0.045) {
         add(x, y, 0.55);
         pointer.last = now;
@@ -455,6 +496,11 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
         q.onFps?.(fps, level);
       }
       gl.uniform1f(uFoam, q.foam);
+      glowV += ((fxRef.current.glow ? 1 : 0) - glowV) * 0.05;
+      gl.uniform1f(uGlowL, glowV);
+      { const t = clock(); flows = flows.filter((f) => t - f.born < 2.5); fdata.fill(0);
+        flows.forEach((f, i) => { const k = Math.max(0, 1 - (t - f.born) / 2.5); fdata.set([f.x, f.y, f.dx * k, f.dy * k], i * 4); });
+        gl.uniform4fv(uFlowL, fdata); gl.uniform1i(uFlowC, flows.length); }
       const poll = (video as unknown as { _poll?: () => void } | null)?._poll; poll?.();
       if (video && video.readyState >= 2 && videoFresh) {
         videoFresh = false;
