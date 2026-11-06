@@ -234,9 +234,9 @@ void main() {
     color = mix(color, vec3(0.88, 0.95, 1.0), frost * uFrost);
   }
   if (uGlow > 0.001) {
-    float energy = length(normal) * 2.2 + max(crests, 0.0) * 1.4 + troughs * 0.4 + flowE * 1.6;
+    float energy = length(normal) * 1.1 + max(crests, 0.0) * 0.8 + flowE * 1.4;
     float speck = smoothstep(0.82, 1.0, hash2(floor(vUv * uResolution / 2.5) + floor(uTime * 6.0)));
-    float lum = clamp(energy, 0.0, 2.0) * (0.55 + 0.9 * speck);
+    float lum = smoothstep(0.08, 1.6, energy) * (0.7 + 0.5 * speck);
     vec3 dark = color * vec3(0.18, 0.26, 0.36);
     vec3 neon = vec3(0.0, 0.96, 0.83) * lum + vec3(0.2, 0.5, 1.0) * lum * lum * 0.25;
     color = mix(color, dark + neon, uGlow);
