@@ -33,7 +33,7 @@ uniform vec4 uVortex[3];
 uniform int uVortexCount;
 uniform vec4 uFlow[6];
 uniform int uFlowCount;
-uniform float uGlow;
+uniform float uGlow, uStream;
 float hash2(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
 
 vec2 cover(vec2 uv) {
@@ -134,6 +134,17 @@ void main() {
     d3 * cos(dot(wp, d3) * 29.0 - wt * 1.9) * 0.22
   ) * uWind;
   slowMotion += windSlope * 0.009 * uRefract;
+  // A separate top-to-bottom stream current, expressed as traveling light and refraction bands.
+  vec2 sq = vUv * aspect;
+  float meander = sin(sq.y * 3.4 - uTime * 0.38) * 0.11 + sin(sq.y * 7.6 - uTime * 0.54) * 0.035;
+  float streamPhaseA = (sq.y + meander) * 36.0 + uTime * 2.4 + sin(sq.x * 7.0 + uTime * 0.18) * 1.5;
+  float streamPhaseB = (sq.y + meander * 0.6) * 19.0 + uTime * 1.35 - sq.x * 11.0;
+  float streamA = sin(streamPhaseA);
+  float streamB = sin(streamPhaseB);
+  float streamLight = pow(max(0.0, streamA * streamB), 5.0);
+  normal += uStream * vec2(cos(streamPhaseA) * 0.10 + cos(streamPhaseB) * 0.07, cos(streamPhaseA) * 0.035 + cos(streamPhaseB) * 0.05);
+  slowMotion += uStream * vec2(sin(sq.y * 4.0 - uTime * 0.45 + sq.x * 2.0) * 0.0035, sin(sq.y * 3.0 - uTime * 0.3) * 0.0018);
+  flowE += streamLight * 0.65 * uStream;
   // Vortices: tangential swirl drags the refracted floor around a center.
   for (int v = 0; v < 3; v++) {
     if (v >= uVortexCount) break;
@@ -199,6 +210,7 @@ void main() {
   float sunSpot = exp(-length(sd) * uSunSize) + exp(-length(sd * vec2(1.0, 0.35)) * uSunSize * 2.2) * 0.35;
   color += uLightColor * sunSpot * (0.55 + min(troughs, 1.0) * 0.6);
   color += uLightColor * glint * min(troughs, 1.0) * 0.25;
+  color += uStream * (vec3(0.045, 0.14, 0.12) * streamLight + vec3(0.012, 0.035, 0.03) * max(streamA, 0.0) * 0.15);
   // Basin depth: deeper center absorbs red/green light (Beer-Lambert).
   float depth = smoothstep(0.75, 0.0, length((vUv - 0.5) * vec2(0.95, 0.8)));
   color *= exp(-vec3(0.55, 0.18, 0.12) * depth * 0.6);
@@ -283,7 +295,7 @@ const QCFG = { low: { dpr: 0.6, max: 12 }, medium: { dpr: 1, max: 20 }, high: { 
 export const DEFAULT_PHYSICS: WaterPhysics = { strength: 1, speed: 1, refraction: 1, wind: 0 };
 export type WaterBackground = { url: string; kind: "image" | "video" };
 
-export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none", physics = DEFAULT_PHYSICS, quality = "auto", foam = 1, onFps, vortex = false, vortexShared, glow = false, flow = false }: { glow?: boolean; flow?: boolean; quality?: Quality; foam?: number; onFps?: (fps: number, level: Exclude<Quality, "auto">) => void; physics?: WaterPhysics; lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void; vortex?: boolean; vortexShared?: React.MutableRefObject<{ x: number; y: number; s: number }[]> }) {
+export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, background = null, onBackgroundError, lighting = "default", season = "none", physics = DEFAULT_PHYSICS, quality = "auto", foam = 1, onFps, vortex = false, vortexShared, glow = false, flow = false, streamMode = false }: { glow?: boolean; flow?: boolean; streamMode?: boolean; quality?: Quality; foam?: number; onFps?: (fps: number, level: Exclude<Quality, "auto">) => void; physics?: WaterPhysics; lighting?: Lighting; season?: Season; rain: boolean; clearRef: React.MutableRefObject<(() => void) | null>; params?: WaterParams; background?: WaterBackground | null; onBackgroundError?: () => void; vortex?: boolean; vortexShared?: React.MutableRefObject<{ x: number; y: number; s: number }[]> }) {
   const sceneRef = useRef({ lighting, season });
   sceneRef.current = { lighting, season };
   const physRef = useRef(physics);
@@ -302,8 +314,8 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
   useEffect(() => { rainRef.current = rain; }, [rain]);
   const vortexModeRef = useRef(vortex);
   vortexModeRef.current = vortex;
-  const fxRef = useRef({ glow, flow });
-  fxRef.current = { glow, flow };
+  const fxRef = useRef({ glow, flow, streamMode });
+  fxRef.current = { glow, flow, streamMode };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -364,8 +376,8 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     let rainAt = 0;
     const pointers = new Map<number, Pointer & { px: number; py: number }>();
     let flows: { x: number; y: number; dx: number; dy: number; born: number }[] = [];
-    const uFlowL = gl.getUniformLocation(program, "uFlow[0]"), uFlowC = gl.getUniformLocation(program, "uFlowCount"), uGlowL = gl.getUniformLocation(program, "uGlow");
-    let glowV = 0;
+    const uFlowL = gl.getUniformLocation(program, "uFlow[0]"), uFlowC = gl.getUniformLocation(program, "uFlowCount"), uGlowL = gl.getUniformLocation(program, "uGlow"), uStreamL = gl.getUniformLocation(program, "uStream");
+    let glowV = 0, streamV = 0;
     const fdata = new Float32Array(24);
     const clock = () => performance.now() / 1000;
     const add = (x: number, y: number, strength: number) => {
@@ -498,6 +510,8 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       gl.uniform1f(uFoam, q.foam);
       glowV += ((fxRef.current.glow ? 1 : 0) - glowV) * 0.05;
       gl.uniform1f(uGlowL, glowV);
+      streamV += ((fxRef.current.streamMode ? 1 : 0) - streamV) * 0.04;
+      gl.uniform1f(uStreamL, streamV);
       { const t = clock(); flows = flows.filter((f) => t - f.born < 2.5); fdata.fill(0);
         flows.forEach((f, i) => { const k = Math.max(0, 1 - (t - f.born) / 2.5); fdata.set([f.x, f.y, f.dx * k, f.dy * k], i * 4); });
         gl.uniform4fv(uFlowL, fdata); gl.uniform1i(uFlowC, flows.length); }
