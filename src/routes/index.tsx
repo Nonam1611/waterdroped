@@ -11,6 +11,7 @@ import { WATER_SCENES } from "@/lib/water-scenes";
 const DECOR_TOOLS: [DecorKind, string][] = [["sand", "Cát"], ["starfish", "Sao biển"], ["coral", "San hô"], ["shell", "Vỏ sò"], ["moss", "Rêu"], ["algae", "Tảo"]];
 import { generateWaterParams } from "@/lib/water-ai.functions";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
+import { getCapability, limitFishCount } from "@/lib/device-capability";
 
 const LIGHT_ORDER: Lighting[] = ["default", "day", "sunset", "night"];
 const LIGHT_LABEL: Record<Lighting, string> = { default: "Ánh sáng gốc", day: "Ngày", sunset: "Hoàng hôn", night: "Đêm" };
@@ -49,6 +50,7 @@ async function detectKind(url: string): Promise<"image" | "video"> {
 }
 
 function Index() {
+  const capability = getCapability();
   const [rain, setRain] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("default");
   const [season, setSeason] = useState<Season>("none");
@@ -261,8 +263,8 @@ function Index() {
               </div>
               <label className="water-physics-row">
                 <span>Cá</span>
-                <input type="range" min={0} max={8} step={1} value={fishCount} onChange={(e) => setFishCount(Number(e.target.value))} />
-                <output>{fishCount}</output>
+                <input type="range" min={0} max={capability.maxFish} step={1} value={Math.min(fishCount, capability.maxFish)} onChange={(e) => setFishCount(limitFishCount(Number(e.target.value), capability.maxFish))} />
+                <output>{Math.min(fishCount, capability.maxFish)}</output>
               </label>
               <div className="water-bg-row">
                 <Button variant="water" onClick={() => setDecor((d) => d.slice(0, -1))}><span>Hoàn tác</span></Button>
