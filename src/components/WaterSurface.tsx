@@ -135,6 +135,7 @@ void main() {
   ) * uWind;
   slowMotion += windSlope * 0.009 * uRefract;
   // A separate top-to-bottom stream current, expressed as traveling light and refraction bands.
+  float flowE = 0.0;
   vec2 sq = vUv * aspect;
   float meander = sin(sq.y * 3.4 - uTime * 0.38) * 0.11 + sin(sq.y * 7.6 - uTime * 0.54) * 0.035;
   float streamPhaseA = (sq.y + meander) * 36.0 + uTime * 2.4 + sin(sq.x * 7.0 + uTime * 0.18) * 1.5;
@@ -157,7 +158,6 @@ void main() {
     normal += tang * vx.w * fall * sin(vr * 46.0 - uTime * 7.0) * 0.5;
     crests += vx.w * exp(-vr * 11.0) * 0.5;
   }
-  float flowE = 0.0;
   for (int f = 0; f < 6; f++) {
     if (f >= uFlowCount) break;
     vec4 fl = uFlow[f];
