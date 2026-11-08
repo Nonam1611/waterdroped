@@ -12,6 +12,10 @@ export type DeviceCapability = {
   maxFish: number;
 };
 
+export function limitFishCount(requested: number, maxFish: number): number {
+  return Math.min(Math.max(0, Math.floor(requested)), Math.max(0, Math.floor(maxFish)));
+}
+
 export function detectCapability(): DeviceCapability {
   const nav = navigator as Navigator & { hardwareConcurrency?: number; deviceMemory?: number };
   const cores = nav.hardwareConcurrency ?? 4;

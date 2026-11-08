@@ -6,3 +6,4 @@
 - [x] Add whirlpool/vortex interaction: hold to spin a vortex, vortex-mode tap to place one, fish flee the swirl.
 - [x] Add bioluminescent glow mode and swipe-driven fluid currents.
 - [x] Add a separate stream mode with smooth top-to-bottom moving water.
+- [x] Finish weak-device optimization by enforcing the device-specific fish limit and verifying it.

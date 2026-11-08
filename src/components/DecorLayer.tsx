@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { getCapability } from "@/lib/device-capability";
+import { getCapability, limitFishCount } from "@/lib/device-capability";
 
 export type DecorKind = "starfish" | "coral" | "moss" | "algae" | "sand" | "shell";
 export type DecorItem = { k: DecorKind; x: number; y: number; s: number; r: number };
@@ -64,8 +64,9 @@ export function DecorLayer({ items, fishCount, vortices }: { items: DecorItem[];
       const t = now / 1000, W = innerWidth, H = innerHeight;
       g.clearRect(0, 0, W, H); g.globalAlpha = 0.78;
       for (const it of itemsRef.current) draw(it, t);
-      while (fish.length < countRef.current) fish.push({ x: Math.random() * W, y: Math.random() * H, a: Math.random() * 7, v: 40, hue: [12, 28, 45, 0][fish.length % 4]!, ph: Math.random() * 7, size: 0.8 + Math.random() * 0.6 });
-      fish.length = Math.min(fish.length, countRef.current);
+      const visibleFish = limitFishCount(countRef.current, cap.maxFish);
+      while (fish.length < visibleFish) fish.push({ x: Math.random() * W, y: Math.random() * H, a: Math.random() * 7, v: 40, hue: [12, 28, 45, 0][fish.length % 4]!, ph: Math.random() * 7, size: 0.8 + Math.random() * 0.6 });
+      fish.length = Math.min(fish.length, visibleFish);
       const sc = scare && now - scare.t < 1500 ? scare : null;
       for (const f of fish) {
         let target = 40 + Math.sin(t * 0.5 + f.ph) * 10;
