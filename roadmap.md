@@ -7,3 +7,4 @@
 - [x] Add bioluminescent glow mode and swipe-driven fluid currents.
 - [x] Add a separate stream mode with smooth top-to-bottom moving water.
 - [x] Finish weak-device optimization by enforcing the device-specific fish limit and verifying it.
+- [ ] Fix the remaining freeze report, make the Stream control visible on short screens, and verify visible water motion.
