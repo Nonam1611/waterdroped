@@ -91,18 +91,20 @@ jobs:
 
       - name: Install npm dependencies
         run: |
-          if [ -f package-lock.json ]; then
+          if [ "${RUNNER_OS}" = "Linux" ] && [ -f package-lock.json ]; then
             npm ci --no-audit --no-fund
           else
-            npm install --legacy-peer-deps --no-audit --no-fund
+            if [ -f package-lock.json ]; then
+              npm ci --no-audit --no-fund || true
+            fi
           fi
-          if ! node -e 'require("@tauri-apps/cli"); require("rolldown")' >/dev/null 2>&1; then
+          if ! node -e 'require("@tauri-apps/cli"); require("rolldown"); require("@tailwindcss/oxide"); require("lightningcss")' >/dev/null 2>&1; then
             echo "Native binding missing after npm ci; reinstalling cleanly for ${RUNNER_OS}..."
             rm -rf package-lock.json node_modules
             npm install --legacy-peer-deps --no-audit --no-fund
             git checkout -- package-lock.json || true
           fi
-          node -e 'require("@tauri-apps/cli"); require("rolldown"); console.log("Native bindings verified.")'
+          node -e 'require("@tauri-apps/cli"); require("rolldown"); require("@tailwindcss/oxide"); require("lightningcss"); console.log("All native bindings verified.")'
         shell: bash
 
       - name: Build Stillwater Desktop bundle (main branch dry-run)
@@ -217,13 +219,20 @@ jobs:
       - name: Install Android NDK & Build Tools
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          NDK_PKG=$(sdkmanager --list | grep -oE 'ndk;[0-9.]+' | sort -V | tail -n 1 || true)
-          if [ -z "${NDK_PKG}" ]; then
-            NDK_PKG="ndk;27.2.12479018"
+          sdkmanager "platform-tools" "platforms;android-35" "platforms;android-34" "build-tools;35.0.0"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null 2>&1 || true
+          NDK_DIR=""
+          if [ -d "${ANDROID_HOME}/ndk" ]; then
+            LATEST_LOCAL_NDK=$(ls -1 "${ANDROID_HOME}/ndk" 2>/dev/null | grep -vE 'rc|beta|alpha' | sort -V | tail -n 1 || true)
+            if [ -n "${LATEST_LOCAL_NDK}" ] && [ -d "${ANDROID_HOME}/ndk/${LATEST_LOCAL_NDK}" ]; then
+              NDK_DIR="${ANDROID_HOME}/ndk/${LATEST_LOCAL_NDK}"
+            fi
           fi
-          echo "Using Android NDK package: ${NDK_PKG}"
-          sdkmanager "platform-tools" "platforms;android-35" "platforms;android-34" "build-tools;35.0.0" "${NDK_PKG}"
-          NDK_DIR="${ANDROID_HOME}/${NDK_PKG//;/\/}"
+          if [ -z "${NDK_DIR}" ]; then
+            sdkmanager "ndk;27.2.12479018"
+            NDK_DIR="${ANDROID_HOME}/ndk/27.2.12479018"
+          fi
+          echo "Using Android NDK: ${NDK_DIR}"
           echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
           echo "NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
@@ -232,7 +241,7 @@ jobs:
       - name: Setup Rust stable with Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -240,7 +249,21 @@ jobs:
           workspaces: "./src-tauri -> target"
 
       - name: Install npm dependencies
-        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund || true
+          fi
+          if ! node -e 'require("@tauri-apps/cli"); require("rolldown"); require("@tailwindcss/oxide"); require("lightningcss")' >/dev/null 2>&1; then
+            echo "Native binding missing after npm ci; reinstalling cleanly for Android runner..."
+            rm -rf package-lock.json node_modules
+            npm install --legacy-peer-deps --no-audit --no-fund
+            git checkout -- package-lock.json || true
+          fi
+          node -e 'require("@tauri-apps/cli"); require("rolldown"); require("@tailwindcss/oxide"); require("lightningcss"); console.log("Android runner native bindings verified.")'
+        shell: bash
+
+      - name: Build static frontend for Android
+        run: npm run build:desktop
         shell: bash
 
       - name: Initialize Tauri Android project
@@ -251,7 +274,7 @@ jobs:
         shell: bash
 
       - name: Build Stillwater Android Debug APK
-        run: npx tauri android build --apk --debug --ci
+        run: npx tauri android build --apk --debug --target aarch64 --target x86_64 --ci
         shell: bash
 
       - name: Validate generated APK
