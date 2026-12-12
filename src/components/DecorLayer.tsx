@@ -60,7 +60,15 @@ export function DecorLayer({ items, fishCount, vortices }: { items: DecorItem[];
       g.restore();
     };
 
+    let prevNow = performance.now();
     const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      if (document.hidden) {
+        prevNow = now;
+        return;
+      }
+      const dt = Math.min(0.1, Math.max(0.001, (now - prevNow) / 1000));
+      prevNow = now;
       const t = now / 1000, W = innerWidth, H = innerHeight;
       g.clearRect(0, 0, W, H); g.globalAlpha = 0.78;
       for (const it of itemsRef.current) draw(it, t);
@@ -70,14 +78,14 @@ export function DecorLayer({ items, fishCount, vortices }: { items: DecorItem[];
       const sc = scare && now - scare.t < 1500 ? scare : null;
       for (const f of fish) {
         let target = 40 + Math.sin(t * 0.5 + f.ph) * 10;
-        f.a += Math.sin(t * 0.7 + f.ph) * 0.012;
+        f.a += Math.sin(t * 0.7 + f.ph) * 0.012 * (dt * 60);
         if (sc) { const dx = f.x - sc.x, dy = f.y - sc.y, d = Math.hypot(dx, dy); if (d < 260) { const want = Math.atan2(dy, dx); let da = want - f.a; da = Math.atan2(Math.sin(da), Math.cos(da)); f.a += da * 0.15; target = 220; } }
         for (const v of vortices?.current ?? []) {
           const dx = f.x - v.x * W, dy = f.y - v.y * H, d = Math.hypot(dx, dy);
           if (d < 190 * v.s && d > 1) { const want = Math.atan2(dy, dx); let da = want - f.a; da = Math.atan2(Math.sin(da), Math.cos(da)); f.a += da * 0.12; target = Math.max(target, 200); }
         }
         const m = 60; if (f.x < m || f.x > W - m || f.y < m || f.y > H - m) { let da = Math.atan2(H / 2 - f.y, W / 2 - f.x) - f.a; da = Math.atan2(Math.sin(da), Math.cos(da)); f.a += da * 0.04; }
-        f.v += (target - f.v) * 0.06; f.x += Math.cos(f.a) * f.v / 60; f.y += Math.sin(f.a) * f.v / 60;
+        f.v += (target - f.v) * Math.min(1, 0.06 * dt * 60); f.x += Math.cos(f.a) * f.v * dt; f.y += Math.sin(f.a) * f.v * dt;
         const wag = Math.sin(t * (6 + f.v / 15) + f.ph) * 0.35;
         g.save(); g.translate(f.x, f.y); g.rotate(f.a); g.scale(f.size, f.size);
         g.fillStyle = "rgba(0,30,40,0.18)"; g.beginPath(); g.ellipse(6, 10, 22, 7, 0, 0, 7); g.fill(); // shadow on bed
@@ -87,7 +95,6 @@ export function DecorLayer({ items, fishCount, vortices }: { items: DecorItem[];
         g.fillStyle = "rgba(255,255,255,0.75)"; g.beginPath(); g.ellipse(4, -2, 7, 3, 0.2, 0, 7); g.fill();
         g.restore();
       }
-      raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => { cancelAnimationFrame(raf); removeEventListener("resize", resize); removeEventListener("pointerdown", onDown); };

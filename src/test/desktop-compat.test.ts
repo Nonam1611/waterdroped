@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   checkDesktopUpdate,
   getAutoCheckUpdatesPref,
+  isAndroidApp,
+  isMobileTauri,
   isSafeHttpsUrl,
   isTauri,
+  isTauriDesktop,
   sanitizeSnapshot,
   setAutoCheckUpdatesPref,
 } from "@/lib/desktop-bridge";
@@ -13,6 +16,9 @@ import { DEFAULT_PHYSICS } from "@/components/WaterSurface";
 describe("Desktop bridge & P3 simulation compatibility", () => {
   it("reports non-Tauri environment cleanly in web/jsdom", () => {
     expect(isTauri()).toBe(false);
+    expect(isTauriDesktop()).toBe(false);
+    expect(isMobileTauri()).toBe(false);
+    expect(isAndroidApp()).toBe(false);
   });
 
   it("persists auto-update preference and checks safely outside Tauri", async () => {

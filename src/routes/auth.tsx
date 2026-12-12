@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { Button } from "@/components/ui/button";
+import { isMobileTauri } from "@/lib/desktop-bridge";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -27,6 +28,7 @@ function AuthPage() {
   const [name, setName] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const mobileNative = isMobileTauri();
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { if (data.session) navigate({ to: "/", replace: true }); });
@@ -60,7 +62,9 @@ function AuthPage() {
         <input type="email" required placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
         <input type="password" required minLength={6} placeholder="Mật khẩu" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Mật khẩu" />
         <Button type="submit" variant="water" disabled={busy}>{mode === "in" ? "Đăng nhập" : "Đăng ký"}</Button>
-        <Button type="button" variant="water" onClick={google}>Tiếp tục với Google</Button>
+        {!mobileNative && (
+          <Button type="button" variant="water" onClick={google}>Tiếp tục với Google</Button>
+        )}
         {msg && <p className="water-ai-status">{msg}</p>}
         <button type="button" className="water-auth-switch" onClick={() => { setMode(mode === "in" ? "up" : "in"); setMsg(""); }}>
           {mode === "in" ? "Chưa có tài khoản? Đăng ký" : "Đã có tài khoản? Đăng nhập"}

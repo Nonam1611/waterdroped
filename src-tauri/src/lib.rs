@@ -1,8 +1,10 @@
+#[cfg(desktop)]
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
     Emitter, LogicalSize, Manager, Size, WindowEvent,
 };
 
+#[cfg(desktop)]
 fn build_app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let open_bg = MenuItemBuilder::with_id("menu-open-bg", "Mở hình nền / video...")
         .accelerator("CmdOrCtrl+O")
@@ -79,63 +81,73 @@ fn build_app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tau
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
-        .setup(|app| {
+        .setup(|_app| {
             #[cfg(desktop)]
-            app.handle()
-                .plugin(tauri_plugin_updater::Builder::new().build())?;
+            {
+                _app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
 
-            let menu = build_app_menu(app.handle())?;
-            app.set_menu(menu)?;
+                let menu = build_app_menu(_app.handle())?;
+                _app.set_menu(menu)?;
+            }
 
             Ok(())
-        })
-        .on_menu_event(|app, event| {
-            let id = event.id().as_ref();
-            match id {
-                "menu-fullscreen" => {
-                    if let Some(win) = app.get_webview_window("main") {
-                        if let Ok(is_fs) = win.is_fullscreen() {
-                            let _ = win.set_fullscreen(!is_fs);
+        });
+
+    #[cfg(desktop)]
+    {
+        builder = builder
+            .on_menu_event(|app, event| {
+                let id = event.id().as_ref();
+                match id {
+                    "menu-fullscreen" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            if let Ok(is_fs) = win.is_fullscreen() {
+                                let _ = win.set_fullscreen(!is_fs);
+                            }
                         }
                     }
-                }
-                "menu-reset-window" => {
-                    if let Some(win) = app.get_webview_window("main") {
-                        let _ = win.set_fullscreen(false);
-                        let _ = win.set_size(Size::Logical(LogicalSize {
-                            width: 1280.0,
-                            height: 800.0,
-                        }));
-                        let _ = win.center();
+                    "menu-reset-window" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.set_fullscreen(false);
+                            let _ = win.set_size(Size::Logical(LogicalSize {
+                                width: 1280.0,
+                                height: 800.0,
+                            }));
+                            let _ = win.center();
+                        }
                     }
+                    "menu-open-bg"
+                    | "menu-save-preset"
+                    | "menu-load-preset"
+                    | "menu-export-gif"
+                    | "menu-toggle-ui"
+                    | "menu-clear-ripples"
+                    | "menu-toggle-rain"
+                    | "menu-toggle-sound"
+                    | "menu-diagnostics"
+                    | "menu-check-updates" => {
+                        let _ = app.emit("stillwater:menu", id);
+                    }
+                    _ => {}
                 }
-                "menu-open-bg"
-                | "menu-save-preset"
-                | "menu-load-preset"
-                | "menu-export-gif"
-                | "menu-toggle-ui"
-                | "menu-clear-ripples"
-                | "menu-toggle-rain"
-                | "menu-toggle-sound"
-                | "menu-diagnostics"
-                | "menu-check-updates" => {
-                    let _ = app.emit("stillwater:menu", id);
+            })
+            .on_window_event(|window, event| {
+                if let WindowEvent::CloseRequested { .. } = event {
+                    let _ = window.emit("stillwater:before-close", ());
                 }
-                _ => {}
-            }
-        })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { .. } = event {
-                let _ = window.emit("stillwater:before-close", ());
-            }
-        })
+            });
+    }
+
+    builder
         .run(tauri::generate_context!())
-        .expect("error while running Stillwater desktop application");
+        .expect("error while running Stillwater application");
 }

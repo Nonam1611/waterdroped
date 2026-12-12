@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import waterBed from "@/assets/water-bed.jpg";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
 import { getCapability } from "@/lib/device-capability";
@@ -310,6 +310,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
   const loadRef = useRef<((bg: WaterBackground | null) => void) | null>(null);
   useEffect(() => { bgRef.current = background; loadRef.current?.(background); }, [background]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [contextEpoch, setContextEpoch] = useState(0);
   const rainRef = useRef(rain);
   useEffect(() => { rainRef.current = rain; }, [rain]);
   const vortexModeRef = useRef(vortex);
@@ -322,8 +323,13 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     if (!canvas) return;
     const gl = canvas.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
     if (!gl) return;
+    const highpFmt = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+    const resolvedFragmentSource =
+      highpFmt && highpFmt.precision > 0
+        ? fragmentSource
+        : fragmentSource.replace("precision highp float;", "precision mediump float;");
     const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource);
-    const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
+    const fragment = compile(gl, gl.FRAGMENT_SHADER, resolvedFragmentSource);
     if (!vertex || !fragment) return;
     const program = gl.createProgram();
     if (!program) return;
@@ -580,10 +586,22 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
     };
     animation = requestAnimationFrame(frame);
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      cancelAnimationFrame(animation);
+    };
+    const onContextRestored = () => {
+      if (!disposed) setContextEpoch((epoch) => epoch + 1);
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost);
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
+
     return () => {
       disposed = true;
       cancelAnimationFrame(animation);
       observer.disconnect();
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
@@ -597,7 +615,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       gl.deleteShader(vertex);
       gl.deleteShader(fragment);
     };
-  }, [clearRef]);
+  }, [clearRef, contextEpoch]);
 
   return <div className="water-stage"><img src={waterBed} alt="" aria-hidden="true" className="water-fallback" width={1536} height={1024} /><canvas ref={canvasRef} className="water-canvas" aria-label="Interactive water surface" /></div>;
 }

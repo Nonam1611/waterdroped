@@ -39,6 +39,20 @@ export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export function isMobileTauri(): boolean {
+  if (!isTauri() || typeof navigator === "undefined") return false;
+  return /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+}
+
+export function isAndroidApp(): boolean {
+  if (!isTauri() || typeof navigator === "undefined") return false;
+  return /android/i.test(navigator.userAgent);
+}
+
+export function isTauriDesktop(): boolean {
+  return isTauri() && !isMobileTauri();
+}
+
 export function isSafeHttpsUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -192,6 +206,10 @@ export async function openLocalMediaFile(): Promise<{
   });
   if (!selected || typeof selected !== "string") return null;
   const bytes = await readFile(selected);
+  // Protect mobile WebView RAM from oversized video blobs (> 64 MB).
+  if (isMobileTauri() && bytes.byteLength > 64 * 1024 * 1024) {
+    throw new Error("Tệp vượt quá giới hạn 64 MB trên thiết bị di động.");
+  }
   const { mime, kind } = guessMimeAndKind(selected);
   const blob = new Blob([bytes], { type: mime });
   const name = selected.split(/[/\\]/).pop() ?? selected;
@@ -343,7 +361,7 @@ export async function getDesktopVersion(): Promise<string> {
 }
 
 export async function toggleDesktopFullscreen(): Promise<void> {
-  if (!isTauri()) return;
+  if (!isTauriDesktop()) return;
   try {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     const win = getCurrentWindow();
@@ -355,7 +373,7 @@ export async function toggleDesktopFullscreen(): Promise<void> {
 }
 
 export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo> {
-  if (!isTauri()) return { available: false, currentVersion: "1.0.0" };
+  if (!isTauriDesktop()) return { available: false, currentVersion: "1.0.0" };
   const currentVersion = await getDesktopVersion();
   const { check } = await import("@tauri-apps/plugin-updater");
   const update = await check();
@@ -402,7 +420,7 @@ export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo> {
 export async function subscribeDesktopMenu(
   onAction: (action: DesktopMenuAction) => void,
 ): Promise<() => void> {
-  if (!isTauri()) return () => {};
+  if (!isTauriDesktop()) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
   const unlisten = await listen<string>("stillwater:menu", (event) => {
     onAction(event.payload as DesktopMenuAction);
@@ -411,7 +429,7 @@ export async function subscribeDesktopMenu(
 }
 
 export async function subscribeBeforeClose(onBeforeClose: () => void): Promise<() => void> {
-  if (!isTauri()) return () => {};
+  if (!isTauriDesktop()) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
   const unlisten = await listen("stillwater:before-close", () => {
     onBeforeClose();

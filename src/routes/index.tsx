@@ -42,6 +42,7 @@ import {
   getAutoCheckUpdatesPref,
   importSnapshotFromFile,
   isTauri,
+  isTauriDesktop,
   loadSnapshotFromAppData,
   openLocalMediaFile,
   saveGifToDisk,
@@ -131,6 +132,7 @@ function Index() {
   const [flow, setFlow] = useState(false);
   const [streamMode, setStreamMode] = useState(false);
   const [desktopMode, setDesktopMode] = useState(false);
+  const [nativeTauri, setNativeTauri] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<DesktopUpdateInfo | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
@@ -139,6 +141,7 @@ function Index() {
   const [updatingApp, setUpdatingApp] = useState(false);
   const vortexShare = useRef<{ x: number; y: number; s: number }[]>([]);
   const hydratedRef = useRef(false);
+  const prevBlobBgRef = useRef<string | null>(null);
 
   const buildSnapshot = useCallback(
     (): StillwaterSnapshot => ({
@@ -175,7 +178,8 @@ function Index() {
   snapshotRef.current = buildSnapshot;
 
   useEffect(() => {
-    setDesktopMode(isTauri());
+    setDesktopMode(isTauriDesktop());
+    setNativeTauri(isTauri());
     let active = true;
     (async () => {
       const savedDesktop = await loadSnapshotFromAppData();
@@ -202,6 +206,15 @@ function Index() {
   }, [applySnapshot, capability.maxFish]);
 
   useEffect(() => {
+    const prev = prevBlobBgRef.current;
+    const next = background?.url && background.url.startsWith("blob:") ? background.url : null;
+    if (prev && prev !== next) {
+      URL.revokeObjectURL(prev);
+    }
+    prevBlobBgRef.current = next;
+  }, [background]);
+
+  useEffect(() => {
     localStorage.setItem("sw-decor", JSON.stringify({ items: decor, fish: fishCount }));
   }, [decor, fishCount]);
 
@@ -212,6 +225,28 @@ function Index() {
     }, 350);
     return () => clearTimeout(timer);
   }, [buildSnapshot]);
+
+  useEffect(() => {
+    const flushState = () => {
+      if (hydratedRef.current) {
+        void saveSnapshotToAppData(snapshotRef.current());
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        flushState();
+        void import("@/lib/water-audio").then((m) => m.stopAudio());
+      } else if (sound) {
+        void import("@/lib/water-audio").then((m) => m.startAudio());
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flushState);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flushState);
+    };
+  }, [sound]);
 
   useEffect(() => {
     if (!decorTool) return;
@@ -265,8 +300,8 @@ function Index() {
           setStatus(`Đã đổi hình nền: ${media.name}`);
         }
         return;
-      } catch {
-        setStatus("Không đọc được tệp hình nền đã chọn.");
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : "Không đọc được tệp hình nền đã chọn.");
         return;
       }
     }
@@ -300,7 +335,7 @@ function Index() {
   }, [gifBusy]);
 
   const handleCheckUpdates = useCallback(async (silent = false) => {
-    if (!isTauri()) return;
+    if (!isTauriDesktop()) return;
     if (!silent) {
       setStatus("Đang kiểm tra bản cập nhật…");
       setUpdateError("");
@@ -602,9 +637,11 @@ function Index() {
                   setStatus(ok ? "Đã sao chép thông số mặt nước" : "Không sao chép được.");
                 }}><Copy size={16} /><span>Sao chép</span></Button>
               </div>
-              {desktopMode && (
+              {nativeTauri && (
                 <>
-                  <span className="water-tools-label">DESKTOP CONTROLS</span>
+                  <span className="water-tools-label">
+                    {desktopMode ? "DESKTOP CONTROLS" : "DEVICE CONTROLS"}
+                  </span>
                   <div className="water-bg-row">
                     <Button variant="water" onClick={async () => {
                       const ok = await exportSnapshotToFile(buildSnapshot());
@@ -616,11 +653,15 @@ function Index() {
                         if (snap) { applySnapshot(snap); setStatus(`Đã nạp: ${snap.params.name}`); }
                       } catch { setStatus("Tệp cấu hình không hợp lệ."); }
                     }}><Download size={16} /><span>Mở tệp</span></Button>
-                    <Button variant="water" onClick={() => void toggleDesktopFullscreen()}><Maximize2 size={16} /><span>Toàn màn hình</span></Button>
+                    {desktopMode && (
+                      <Button variant="water" onClick={() => void toggleDesktopFullscreen()}><Maximize2 size={16} /><span>Toàn màn hình</span></Button>
+                    )}
                     <Button variant="water" onClick={() => setStatus(formatDiagnosticsSummary(collectGraphicsDiagnostics()))}><Sparkles size={16} /><span>Đồ họa</span></Button>
-                    <Button variant="water" onClick={() => void handleCheckUpdates()}><RefreshCw size={16} /><span>Cập nhật</span></Button>
+                    {desktopMode && (
+                      <Button variant="water" onClick={() => void handleCheckUpdates()}><RefreshCw size={16} /><span>Cập nhật</span></Button>
+                    )}
                   </div>
-                  {updateInfo?.available && updateInfo.installAndRelaunch && (
+                  {desktopMode && updateInfo?.available && updateInfo.installAndRelaunch && (
                     <Button variant="water" disabled={updatingApp} onClick={() => setUpdateModalOpen(true)}>
                       <RefreshCw size={16} className={updatingApp ? "animate-spin" : ""} />
                       <span>{updatingApp ? "Đang cài đặt…" : `Cài đặt v${updateInfo.version ?? "mới"}`}</span>

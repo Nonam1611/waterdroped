@@ -18,8 +18,9 @@ export function limitFishCount(requested: number, maxFish: number): number {
 
 export function detectCapability(): DeviceCapability {
   const nav = navigator as Navigator & { hardwareConcurrency?: number; deviceMemory?: number };
+  const isMobileUa = typeof navigator !== "undefined" && /android|iphone|ipad|ipod/i.test(navigator.userAgent);
   const cores = nav.hardwareConcurrency ?? 4;
-  const mem = nav.deviceMemory ?? 8;
+  const mem = nav.deviceMemory ?? (isMobileUa ? 4 : 8);
   const small = Math.min(window.innerWidth, window.innerHeight) < 700;
   const tier: DeviceCapability["tier"] = cores <= 4 || mem <= 4 ? "low" : small ? "mid" : "high";
   // Keep the render buffer under ~2.2 MP whatever the screen, so huge/retina panels stay smooth.
