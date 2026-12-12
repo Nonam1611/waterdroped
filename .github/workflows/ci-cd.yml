@@ -90,7 +90,14 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Install npm dependencies
-        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        run: |
+          if [ "${RUNNER_OS}" = "Linux" ] && [ -f package-lock.json ]; then
+            npm ci
+          else
+            rm -rf package-lock.json node_modules
+            npm install --no-audit --no-fund
+            git checkout -- package-lock.json || true
+          fi
         shell: bash
 
       - name: Build Stillwater Desktop bundle (main branch dry-run)
@@ -170,8 +177,8 @@ jobs:
 
       - name: Validate generated installers
         run: |
-          find src-tauri/target -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) -print
-          COUNT=$(find src-tauri/target -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) | wc -l)
+          find src-tauri/target -path "*/release/bundle/*" -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) -print
+          COUNT=$(find src-tauri/target -path "*/release/bundle/*" -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) | wc -l)
           if [ "$COUNT" -lt 1 ]; then
             echo "Error: No installer artifacts found!"
             exit 1
