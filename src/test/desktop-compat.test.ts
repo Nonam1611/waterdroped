@@ -1,11 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { isSafeHttpsUrl, isTauri, sanitizeSnapshot } from "@/lib/desktop-bridge";
+import {
+  checkDesktopUpdate,
+  getAutoCheckUpdatesPref,
+  isSafeHttpsUrl,
+  isTauri,
+  sanitizeSnapshot,
+  setAutoCheckUpdatesPref,
+} from "@/lib/desktop-bridge";
 import { WATER_SCENES } from "@/lib/water-scenes";
 import { DEFAULT_PHYSICS } from "@/components/WaterSurface";
 
 describe("Desktop bridge & P3 simulation compatibility", () => {
   it("reports non-Tauri environment cleanly in web/jsdom", () => {
     expect(isTauri()).toBe(false);
+  });
+
+  it("persists auto-update preference and checks safely outside Tauri", async () => {
+    expect(getAutoCheckUpdatesPref()).toBe(true);
+    setAutoCheckUpdatesPref(false);
+    expect(getAutoCheckUpdatesPref()).toBe(false);
+    setAutoCheckUpdatesPref(true);
+    expect(getAutoCheckUpdatesPref()).toBe(true);
+
+    const res = await checkDesktopUpdate();
+    expect(res.available).toBe(false);
+    expect(res.currentVersion).toBe("1.0.0");
   });
 
   it("validates external URLs strictly to https://", () => {

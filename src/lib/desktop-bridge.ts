@@ -28,13 +28,6 @@ export type DesktopMenuAction =
   | "menu-diagnostics"
   | "menu-check-updates";
 
-export type DesktopUpdateInfo = {
-  available: boolean;
-  version?: string;
-  body?: string;
-  installAndRelaunch?: () => Promise<void>;
-};
-
 const STATE_STORAGE_KEY = "sw-desktop-state-v1";
 const APPDATA_STATE_FILE = "stillwater-state.json";
 
@@ -306,6 +299,49 @@ export async function loadSnapshotFromAppData(): Promise<StillwaterSnapshot | nu
   }
 }
 
+export type UpdateProgress = {
+  downloaded: number;
+  total?: number;
+  percent: number;
+};
+
+export type DesktopUpdateInfo = {
+  available: boolean;
+  currentVersion?: string;
+  version?: string;
+  body?: string;
+  installAndRelaunch?: (onProgress?: (progress: UpdateProgress) => void) => Promise<void>;
+};
+
+const AUTO_UPDATE_PREF_KEY = "sw-desktop-auto-update";
+
+export function getAutoCheckUpdatesPref(): boolean {
+  try {
+    const raw = localStorage.getItem(AUTO_UPDATE_PREF_KEY);
+    return raw === null ? true : raw === "true";
+  } catch {
+    return true;
+  }
+}
+
+export function setAutoCheckUpdatesPref(enabled: boolean): void {
+  try {
+    localStorage.setItem(AUTO_UPDATE_PREF_KEY, String(enabled));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function getDesktopVersion(): Promise<string> {
+  if (!isTauri()) return "1.0.0";
+  try {
+    const { getVersion } = await import("@tauri-apps/api/app");
+    return await getVersion();
+  } catch {
+    return "1.0.0";
+  }
+}
+
 export async function toggleDesktopFullscreen(): Promise<void> {
   if (!isTauri()) return;
   try {
@@ -319,16 +355,44 @@ export async function toggleDesktopFullscreen(): Promise<void> {
 }
 
 export async function checkDesktopUpdate(): Promise<DesktopUpdateInfo> {
-  if (!isTauri()) return { available: false };
+  if (!isTauri()) return { available: false, currentVersion: "1.0.0" };
+  const currentVersion = await getDesktopVersion();
   const { check } = await import("@tauri-apps/plugin-updater");
   const update = await check();
-  if (!update) return { available: false };
+  if (!update) return { available: false, currentVersion };
   return {
     available: true,
+    currentVersion,
     version: update.version,
     ...(update.body !== undefined ? { body: update.body } : {}),
-    installAndRelaunch: async () => {
-      await update.downloadAndInstall();
+    installAndRelaunch: async (onProgress) => {
+      let downloaded = 0;
+      let total: number | undefined;
+      await update.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          total = event.data.contentLength;
+          onProgress?.({
+            downloaded: 0,
+            ...(total !== undefined ? { total } : {}),
+            percent: 0,
+          });
+        } else if (event.event === "Progress") {
+          downloaded += event.data.chunkLength;
+          const percent =
+            total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0;
+          onProgress?.({
+            downloaded,
+            ...(total !== undefined ? { total } : {}),
+            percent,
+          });
+        } else if (event.event === "Finished") {
+          onProgress?.({
+            downloaded,
+            ...(total !== undefined ? { total } : {}),
+            percent: 100,
+          });
+        }
+      });
       const { relaunch } = await import("@tauri-apps/plugin-process");
       await relaunch();
     },

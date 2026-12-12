@@ -27,6 +27,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, type Quality, DEFAULT_PHYSICS } from "@/components/WaterSurface";
 import { AccountPanel } from "@/components/AccountPanel";
+import { DesktopUpdateModal } from "@/components/DesktopUpdateModal";
 import { DecorLayer, type DecorItem, type DecorKind } from "@/components/DecorLayer";
 import { Fish, Trees, Shell, Moon, Check, Tornado, Wind } from "lucide-react";
 import { WATER_SCENES } from "@/lib/water-scenes";
@@ -38,17 +39,21 @@ import {
   checkDesktopUpdate,
   copyTextToClipboard,
   exportSnapshotToFile,
+  getAutoCheckUpdatesPref,
   importSnapshotFromFile,
   isTauri,
   loadSnapshotFromAppData,
   openLocalMediaFile,
   saveGifToDisk,
   saveSnapshotToAppData,
+  sendDesktopNotification,
+  setAutoCheckUpdatesPref,
   subscribeBeforeClose,
   subscribeDesktopMenu,
   toggleDesktopFullscreen,
   type DesktopUpdateInfo,
   type StillwaterSnapshot,
+  type UpdateProgress,
 } from "@/lib/desktop-bridge";
 import {
   collectGraphicsDiagnostics,
@@ -127,6 +132,10 @@ function Index() {
   const [streamMode, setStreamMode] = useState(false);
   const [desktopMode, setDesktopMode] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<DesktopUpdateInfo | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [updateError, setUpdateError] = useState("");
+  const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [updatingApp, setUpdatingApp] = useState(false);
   const vortexShare = useRef<{ x: number; y: number; s: number }[]>([]);
   const hydratedRef = useRef(false);
@@ -290,21 +299,67 @@ function Index() {
     }
   }, [gifBusy]);
 
-  const handleCheckUpdates = useCallback(async () => {
+  const handleCheckUpdates = useCallback(async (silent = false) => {
     if (!isTauri()) return;
-    setStatus("Đang kiểm tra bản cập nhật…");
+    if (!silent) {
+      setStatus("Đang kiểm tra bản cập nhật…");
+      setUpdateError("");
+    }
     try {
       const info = await checkDesktopUpdate();
       setUpdateInfo(info);
-      setStatus(
-        info.available
-          ? `Có phiên bản mới ${info.version ?? ""} sẵn sàng cài đặt.`
-          : "Stillwater đang ở phiên bản mới nhất.",
-      );
+      if (info.available) {
+        setUpdateModalOpen(true);
+        setStatus(`Có phiên bản mới v${info.version ?? ""} sẵn sàng cài đặt.`);
+        if (silent) {
+          void sendDesktopNotification(
+            "Stillwater có bản cập nhật mới",
+            `Phiên bản v${info.version ?? ""} đã sẵn sàng để tải về và xác thực chữ ký.`,
+          );
+        }
+      } else if (!silent) {
+        setUpdateModalOpen(true);
+        setStatus("Stillwater đang ở phiên bản mới nhất.");
+      }
     } catch {
-      setStatus("Không kiểm tra được cập nhật lúc này (chưa phát hành bản ký số hoặc ngoại tuyến).");
+      if (!silent) {
+        setUpdateError(
+          "Không kiểm tra được cập nhật lúc này (chưa có bản ký số phát hành hoặc thiết bị đang ngoại tuyến).",
+        );
+        setUpdateInfo((prev) => prev ?? { available: false, currentVersion: "1.0.0" });
+        setUpdateModalOpen(true);
+        setStatus("Không kiểm tra được cập nhật lúc này.");
+      }
     }
   }, []);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!updateInfo?.installAndRelaunch || updatingApp) return;
+    setUpdatingApp(true);
+    setUpdateError("");
+    setUpdateProgress({ downloaded: 0, percent: 0 });
+    setStatus("Đang tải và xác thực chữ ký bản cập nhật…");
+    try {
+      await updateInfo.installAndRelaunch((progress) => {
+        setUpdateProgress(progress);
+      });
+    } catch {
+      setUpdateError("Cập nhật thất bại hoặc chữ ký xác thực không hợp lệ.");
+      setStatus("Cập nhật thất bại hoặc chữ ký không hợp lệ.");
+      setUpdatingApp(false);
+    }
+  }, [updateInfo, updatingApp]);
+
+  useEffect(() => {
+    if (!desktopMode) return;
+    const enabled = getAutoCheckUpdatesPref();
+    setAutoCheckUpdates(enabled);
+    if (!enabled) return;
+    const timer = setTimeout(() => {
+      void handleCheckUpdates(true);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [desktopMode, handleCheckUpdates]);
 
   useEffect(() => {
     if (!desktopMode) return;
@@ -566,16 +621,7 @@ function Index() {
                     <Button variant="water" onClick={() => void handleCheckUpdates()}><RefreshCw size={16} /><span>Cập nhật</span></Button>
                   </div>
                   {updateInfo?.available && updateInfo.installAndRelaunch && (
-                    <Button variant="water" disabled={updatingApp} onClick={async () => {
-                      setUpdatingApp(true);
-                      setStatus("Đang tải và xác thực bản cập nhật…");
-                      try {
-                        await updateInfo.installAndRelaunch?.();
-                      } catch {
-                        setStatus("Cập nhật thất bại hoặc chữ ký không hợp lệ.");
-                        setUpdatingApp(false);
-                      }
-                    }}>
+                    <Button variant="water" disabled={updatingApp} onClick={() => setUpdateModalOpen(true)}>
                       <RefreshCw size={16} className={updatingApp ? "animate-spin" : ""} />
                       <span>{updatingApp ? "Đang cài đặt…" : `Cài đặt v${updateInfo.version ?? "mới"}`}</span>
                     </Button>
@@ -610,6 +656,22 @@ function Index() {
           </Button>
         </div>
       </div>
+      {desktopMode && (
+        <DesktopUpdateModal
+          open={updateModalOpen}
+          updateInfo={updateInfo}
+          progress={updateProgress}
+          installing={updatingApp}
+          errorMessage={updateError}
+          autoCheck={autoCheckUpdates}
+          onToggleAutoCheck={(enabled) => {
+            setAutoCheckUpdates(enabled);
+            setAutoCheckUpdatesPref(enabled);
+          }}
+          onInstall={() => void handleInstallUpdate()}
+          onClose={() => setUpdateModalOpen(false)}
+        />
+      )}
     </main>
   );
 }

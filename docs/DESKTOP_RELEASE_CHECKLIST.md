@@ -6,9 +6,9 @@
    ```sh
    npx tauri signer generate -w ~/.tauri/stillwater.key
    ```
-2. Sao chép chuỗi public key vào `src-tauri/tauri.conf.json` -> `plugins.updater.pubkey`.
+2. Sao chép chuỗi public key vào `src-tauri/tauri.conf.json` -> `plugins.updater.pubkey` **hoặc** lưu vào GitHub Secret `TAURI_SIGNING_PUBLIC_KEY`.
 3. Thêm vào GitHub Repository Secrets:
-   - `TAURI_SIGNING_PRIVATE_KEY` và `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (bắt buộc để phát hành Auto Update có chữ ký xác thực).
+   - `TAURI_SIGNING_PUBLIC_KEY`, `TAURI_SIGNING_PRIVATE_KEY` và `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (bắt buộc để phát hành Auto Update có chữ ký xác thực và tạo `latest.json`).
    - macOS (tùy chọn để Notarization): `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`.
    - Windows (tùy chọn): `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`.
 4. Biến môi trường tùy chọn cho tính năng AI trên bản Desktop tĩnh:

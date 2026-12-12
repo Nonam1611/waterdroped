@@ -26,7 +26,8 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        shell: bash
 
       - name: TypeScript check
         run: npx tsc --noEmit
@@ -89,12 +90,12 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Install npm dependencies
-        run: npm ci
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        shell: bash
 
-      - name: Build Stillwater Desktop bundle
+      - name: Build Stillwater Desktop bundle (main branch dry-run)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -103,23 +104,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          if [ -n "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}" ]; then
-            npx tauri build ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
-          else
-            npx tauri build ${{ matrix.args }}
-          fi
-        shell: bash
-
-      - name: Validate generated installers
-        run: |
-          find src-tauri/target -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) -print
-          COUNT=$(find src-tauri/target -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) | wc -l)
-          if [ "$COUNT" -lt 1 ]; then
-            echo "Error: No installer artifacts found!"
-            exit 1
-          fi
-        shell: bash
+        run: npx tauri build ${{ matrix.args }}
 
       - name: Upload test build artifacts (main branch)
         if: "!startsWith(github.ref, 'refs/tags/v')"
@@ -134,7 +119,32 @@ jobs:
             src-tauri/target/**/release/bundle/appimage/*.AppImage
             src-tauri/target/**/release/bundle/deb/*.deb
 
-      - name: Publish installers to GitHub Release (version tags)
+      - name: Configure Updater keys if provided in Secrets
+        id: updater-cfg
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        run: |
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ -n "${TAURI_SIGNING_PUBLIC_KEY:-}" ]; then
+            node -e '
+              const fs = require("fs");
+              const p = "src-tauri/tauri.conf.json";
+              const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
+              cfg.plugins = cfg.plugins || {};
+              cfg.plugins.updater = cfg.plugins.updater || {};
+              cfg.plugins.updater.pubkey = process.env.TAURI_SIGNING_PUBLIC_KEY;
+              cfg.bundle = cfg.bundle || {};
+              cfg.bundle.createUpdaterArtifacts = true;
+              fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
+            '
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+          fi
+        shell: bash
+
+      - name: Build & Publish installers + Updater manifest (version tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: tauri-apps/tauri-action@v0
         env:
@@ -155,4 +165,15 @@ jobs:
           releaseBody: "Stillwater Desktop release — Windows, macOS (Apple Silicon & Intel), and Linux packages."
           releaseDraft: true
           prerelease: false
+          includeUpdaterJson: ${{ steps.updater-cfg.outputs.has_key == 'true' }}
           args: ${{ matrix.args }}
+
+      - name: Validate generated installers
+        run: |
+          find src-tauri/target -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) -print
+          COUNT=$(find src-tauri/target -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) | wc -l)
+          if [ "$COUNT" -lt 1 ]; then
+            echo "Error: No installer artifacts found!"
+            exit 1
+          fi
+        shell: bash
