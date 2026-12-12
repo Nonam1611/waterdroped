@@ -109,15 +109,6 @@ jobs:
 
       - name: Build Stillwater Desktop bundle (main branch dry-run)
         if: "!startsWith(github.ref, 'refs/tags/v')"
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: npx tauri build ${{ matrix.args }}
 
       - name: Upload test build artifacts (main branch)
@@ -158,21 +149,52 @@ jobs:
           fi
         shell: bash
 
+      - name: Configure optional code-signing environment (version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SECRET_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SECRET_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SECRET_WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          SECRET_WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -n "${SECRET_TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            {
+              echo "TAURI_SIGNING_PRIVATE_KEY<<EOF_KEY"
+              printf '%s\n' "${SECRET_TAURI_SIGNING_PRIVATE_KEY}"
+              echo "EOF_KEY"
+            } >> "$GITHUB_ENV"
+          fi
+          [ -n "${SECRET_TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] && echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=${SECRET_TAURI_SIGNING_PRIVATE_KEY_PASSWORD}" >> "$GITHUB_ENV"
+          if [ -n "${SECRET_APPLE_CERTIFICATE:-}" ]; then
+            CLEAN_CERT=$(printf '%s' "${SECRET_APPLE_CERTIFICATE}" | tr -d '[:space:]')
+            if printf '%s' "${CLEAN_CERT}" | base64 --decode >/dev/null 2>&1; then
+              echo "APPLE_CERTIFICATE=${CLEAN_CERT}" >> "$GITHUB_ENV"
+              [ -n "${SECRET_APPLE_CERTIFICATE_PASSWORD:-}" ] && echo "APPLE_CERTIFICATE_PASSWORD=${SECRET_APPLE_CERTIFICATE_PASSWORD}" >> "$GITHUB_ENV"
+              [ -n "${SECRET_APPLE_SIGNING_IDENTITY:-}" ] && echo "APPLE_SIGNING_IDENTITY=${SECRET_APPLE_SIGNING_IDENTITY}" >> "$GITHUB_ENV"
+              [ -n "${SECRET_APPLE_ID:-}" ] && echo "APPLE_ID=${SECRET_APPLE_ID}" >> "$GITHUB_ENV"
+              [ -n "${SECRET_APPLE_PASSWORD:-}" ] && echo "APPLE_PASSWORD=${SECRET_APPLE_PASSWORD}" >> "$GITHUB_ENV"
+              [ -n "${SECRET_APPLE_TEAM_ID:-}" ] && echo "APPLE_TEAM_ID=${SECRET_APPLE_TEAM_ID}" >> "$GITHUB_ENV"
+            else
+              echo "Warning: APPLE_CERTIFICATE is not valid base64 PKCS#12; skipping macOS signing."
+            fi
+          fi
+          if [ -n "${SECRET_WINDOWS_CERTIFICATE:-}" ]; then
+            echo "WINDOWS_CERTIFICATE=${SECRET_WINDOWS_CERTIFICATE}" >> "$GITHUB_ENV"
+            [ -n "${SECRET_WINDOWS_CERTIFICATE_PASSWORD:-}" ] && echo "WINDOWS_CERTIFICATE_PASSWORD=${SECRET_WINDOWS_CERTIFICATE_PASSWORD}" >> "$GITHUB_ENV"
+          fi
+        shell: bash
+
       - name: Build & Publish installers + Updater manifest (version tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Stillwater ${{ github.ref_name }}"
@@ -213,27 +235,46 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK & Build Tools
+      - name: Setup Android SDK & NDK
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-35" "platforms;android-34" "build-tools;35.0.0"
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null 2>&1 || true
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER_BIN=""
+          if [ -x "${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER_BIN="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER_BIN=$(find "${SDK_DIR}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -z "${SDKMANAGER_BIN}" ] && command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER_BIN=$(command -v sdkmanager)
+          fi
+          if [ -z "${SDKMANAGER_BIN}" ]; then
+            echo "Error: Android sdkmanager not found under ${SDK_DIR}"
+            exit 1
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER_BIN}"
+          echo "$(dirname "${SDKMANAGER_BIN}")" >> "$GITHUB_PATH"
+          echo "${SDK_DIR}/platform-tools" >> "$GITHUB_PATH"
+
+          yes | "${SDKMANAGER_BIN}" --sdk_root="${SDK_DIR}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER_BIN}" --sdk_root="${SDK_DIR}" "platform-tools" "platforms;android-35" "platforms;android-34" "build-tools;35.0.0"
+          "${SDKMANAGER_BIN}" --sdk_root="${SDK_DIR}" "platforms;android-36" "build-tools;36.0.0" >/dev/null 2>&1 || true
+
           NDK_DIR=""
-          if [ -d "${ANDROID_HOME}/ndk" ]; then
-            LATEST_LOCAL_NDK=$(ls -1 "${ANDROID_HOME}/ndk" 2>/dev/null | grep -vE 'rc|beta|alpha' | sort -V | tail -n 1 || true)
-            if [ -n "${LATEST_LOCAL_NDK}" ] && [ -d "${ANDROID_HOME}/ndk/${LATEST_LOCAL_NDK}" ]; then
-              NDK_DIR="${ANDROID_HOME}/ndk/${LATEST_LOCAL_NDK}"
+          if [ -d "${SDK_DIR}/ndk" ]; then
+            LATEST_LOCAL_NDK=$(ls -1 "${SDK_DIR}/ndk" 2>/dev/null | grep -vE 'rc|beta|alpha' | sort -V | tail -n 1 || true)
+            if [ -n "${LATEST_LOCAL_NDK}" ] && [ -d "${SDK_DIR}/ndk/${LATEST_LOCAL_NDK}" ]; then
+              NDK_DIR="${SDK_DIR}/ndk/${LATEST_LOCAL_NDK}"
             fi
           fi
           if [ -z "${NDK_DIR}" ]; then
-            sdkmanager "ndk;27.2.12479018"
-            NDK_DIR="${ANDROID_HOME}/ndk/27.2.12479018"
+            "${SDKMANAGER_BIN}" --sdk_root="${SDK_DIR}" "ndk;27.2.12479018"
+            NDK_DIR="${SDK_DIR}/ndk/27.2.12479018"
           fi
+
+          echo "Using Android SDK: ${SDK_DIR}"
           echo "Using Android NDK: ${NDK_DIR}"
-          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
           echo "NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
         shell: bash
