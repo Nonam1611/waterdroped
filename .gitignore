@@ -9,7 +9,10 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-desktop
 dist-ssr
+src-tauri/target
+src-tauri/gen
 .output
 .vinxi
 .tanstack/**

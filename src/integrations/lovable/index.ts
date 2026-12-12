@@ -13,12 +13,17 @@ type SignInOptions = {
 export const lovable = {
   auth: {
     signInWithOAuth: async (provider: OAuthProvider, opts?: SignInOptions) => {
-      const result = await lovableAuth.signInWithOAuth(provider, {
-        ...opts,
-        extraParams: {
-          ...opts?.extraParams,
-        },
-      });
+      let result: Awaited<ReturnType<typeof lovableAuth.signInWithOAuth>>;
+      try {
+        result = await lovableAuth.signInWithOAuth(provider, {
+          ...opts,
+          extraParams: {
+            ...opts?.extraParams,
+          },
+        });
+      } catch (e) {
+        return { error: e instanceof Error ? e : new Error(String(e)) };
+      }
 
       if (result.redirected) {
         return result;

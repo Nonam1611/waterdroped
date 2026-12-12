@@ -460,9 +460,11 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
       if (video) { video.pause(); video.removeAttribute("src"); video.load(); video = null; }
       const url = bg?.url ?? waterBed;
       const fail = () => { if (!disposed) onErrorRef.current?.(); };
+      const isRemote = /^https?:\/\//i.test(url);
       if (bg?.kind === "video") {
         const v = document.createElement("video");
-        v.crossOrigin = "anonymous"; v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true;
+        if (isRemote) v.crossOrigin = "anonymous";
+        v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true;
         v.src = url;
         const rvfc = (v as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }).requestVideoFrameCallback;
         if (rvfc) { const tick = () => { if (video !== v) return; videoFresh = true; rvfc.call(v, tick); }; rvfc.call(v, tick); }
@@ -478,7 +480,7 @@ export function WaterSurface({ rain, clearRef, params = DEFAULT_PARAMS, backgrou
         return;
       }
       const img = new Image();
-      img.crossOrigin = "anonymous";
+      if (isRemote) img.crossOrigin = "anonymous";
       img.onload = () => {
         if (disposed || video) return;
         try { upload(img, img.width, img.height); } catch { fail(); }

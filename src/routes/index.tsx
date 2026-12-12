@@ -1,6 +1,28 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import { CloudRain, Eye, EyeOff, Volume2, VolumeX, Film, ImageIcon, Link2, Loader2, RotateCcw, Sparkles, Upload, Waves, Sun, Leaf, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CloudRain,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Volume2,
+  VolumeX,
+  Film,
+  ImageIcon,
+  Link2,
+  Loader2,
+  Maximize2,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Upload,
+  Waves,
+  Sun,
+  Leaf,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { WaterSurface, type WaterBackground, type Lighting, type Season, type WaterPhysics, type Quality, DEFAULT_PHYSICS } from "@/components/WaterSurface";
@@ -12,6 +34,26 @@ const DECOR_TOOLS: [DecorKind, string][] = [["sand", "Cát"], ["starfish", "Sao 
 import { generateWaterParams } from "@/lib/water-ai.functions";
 import { DEFAULT_PARAMS, type WaterParams } from "@/lib/water-params";
 import { getCapability, limitFishCount } from "@/lib/device-capability";
+import {
+  checkDesktopUpdate,
+  copyTextToClipboard,
+  exportSnapshotToFile,
+  importSnapshotFromFile,
+  isTauri,
+  loadSnapshotFromAppData,
+  openLocalMediaFile,
+  saveGifToDisk,
+  saveSnapshotToAppData,
+  subscribeBeforeClose,
+  subscribeDesktopMenu,
+  toggleDesktopFullscreen,
+  type DesktopUpdateInfo,
+  type StillwaterSnapshot,
+} from "@/lib/desktop-bridge";
+import {
+  collectGraphicsDiagnostics,
+  formatDiagnosticsSummary,
+} from "@/lib/graphics-diagnostics";
 
 const LIGHT_ORDER: Lighting[] = ["default", "day", "sunset", "night"];
 const LIGHT_LABEL: Record<Lighting, string> = { default: "Ánh sáng gốc", day: "Ngày", sunset: "Hoàng hôn", night: "Đêm" };
@@ -83,11 +125,85 @@ function Index() {
   const [glow, setGlow] = useState(false);
   const [flow, setFlow] = useState(false);
   const [streamMode, setStreamMode] = useState(false);
+  const [desktopMode, setDesktopMode] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<DesktopUpdateInfo | null>(null);
+  const [updatingApp, setUpdatingApp] = useState(false);
   const vortexShare = useRef<{ x: number; y: number; s: number }[]>([]);
+  const hydratedRef = useRef(false);
+
+  const buildSnapshot = useCallback(
+    (): StillwaterSnapshot => ({
+      version: 1,
+      params,
+      physics,
+      lighting,
+      season,
+      foam,
+      sound,
+      rain,
+      fishCount,
+      decor,
+    }),
+    [params, physics, lighting, season, foam, sound, rain, fishCount, decor],
+  );
+
+  const applySnapshot = useCallback(
+    (snap: StillwaterSnapshot) => {
+      setParams(snap.params);
+      setPhysics(snap.physics);
+      setLighting(snap.lighting);
+      setSeason(snap.season);
+      setFoam(snap.foam);
+      setSound(snap.sound);
+      setRain(snap.rain);
+      setFishCount(limitFishCount(snap.fishCount, capability.maxFish));
+      setDecor(snap.decor);
+    },
+    [capability.maxFish],
+  );
+
+  const snapshotRef = useRef(buildSnapshot);
+  snapshotRef.current = buildSnapshot;
+
   useEffect(() => {
-    try { const s = JSON.parse(localStorage.getItem("sw-decor") ?? "null"); if (s) { setDecor(s.items ?? []); setFishCount(s.fish ?? 0); } } catch { /* ignore */ }
-  }, []);
-  useEffect(() => { localStorage.setItem("sw-decor", JSON.stringify({ items: decor, fish: fishCount })); }, [decor, fishCount]);
+    setDesktopMode(isTauri());
+    let active = true;
+    (async () => {
+      const savedDesktop = await loadSnapshotFromAppData();
+      if (!active) return;
+      if (savedDesktop) {
+        applySnapshot(savedDesktop);
+        hydratedRef.current = true;
+        return;
+      }
+      try {
+        const s = JSON.parse(localStorage.getItem("sw-decor") ?? "null");
+        if (s) {
+          setDecor(s.items ?? []);
+          setFishCount(limitFishCount(Number(s.fish ?? 0), capability.maxFish));
+        }
+      } catch {
+        /* ignore */
+      }
+      hydratedRef.current = true;
+    })();
+    return () => {
+      active = false;
+    };
+  }, [applySnapshot, capability.maxFish]);
+
+  useEffect(() => {
+    localStorage.setItem("sw-decor", JSON.stringify({ items: decor, fish: fishCount }));
+  }, [decor, fishCount]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const timer = setTimeout(() => {
+      void saveSnapshotToAppData(buildSnapshot());
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [buildSnapshot]);
+
   useEffect(() => {
     if (!decorTool) return;
     const onDown = (e: PointerEvent) => {
@@ -129,6 +245,133 @@ function Index() {
     u.searchParams.delete("type");
     window.history.replaceState(null, "", u);
   };
+
+  const handleOpenLocalBackground = useCallback(async () => {
+    if (isTauri()) {
+      try {
+        const media = await openLocalMediaFile();
+        if (media) {
+          setBackground({ url: media.url, kind: media.kind });
+          applyUrl("");
+          setStatus(`Đã đổi hình nền: ${media.name}`);
+        }
+        return;
+      } catch {
+        setStatus("Không đọc được tệp hình nền đã chọn.");
+        return;
+      }
+    }
+    fileRef.current?.click();
+  }, []);
+
+  const handleExportGif = useCallback(async () => {
+    const cv = document.querySelector<HTMLCanvasElement>(".water-canvas");
+    if (!cv || gifBusy) return;
+    setGifBusy(true);
+    try {
+      const { recordGif } = await import("@/lib/record-gif");
+      const blob = await recordGif(cv, 5, 10, 360, (p) =>
+        setStatus(`Đang quay GIF… ${Math.round(p * 100)}%`),
+      );
+      const saved = await saveGifToDisk(blob, "stillwater.gif");
+      if (saved) {
+        setStatus(
+          isTauri()
+            ? "Đã lưu GIF vào máy"
+            : "Đã tạo GIF (tải về máy, không lưu trên mạng)",
+        );
+      } else {
+        setStatus("Đã hủy lưu GIF");
+      }
+    } catch {
+      setStatus("Không tạo được GIF (nền từ link có thể chặn).");
+    } finally {
+      setGifBusy(false);
+    }
+  }, [gifBusy]);
+
+  const handleCheckUpdates = useCallback(async () => {
+    if (!isTauri()) return;
+    setStatus("Đang kiểm tra bản cập nhật…");
+    try {
+      const info = await checkDesktopUpdate();
+      setUpdateInfo(info);
+      setStatus(
+        info.available
+          ? `Có phiên bản mới ${info.version ?? ""} sẵn sàng cài đặt.`
+          : "Stillwater đang ở phiên bản mới nhất.",
+      );
+    } catch {
+      setStatus("Không kiểm tra được cập nhật lúc này (chưa phát hành bản ký số hoặc ngoại tuyến).");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!desktopMode) return;
+    let unlistenMenu: (() => void) | undefined;
+    let unlistenClose: (() => void) | undefined;
+
+    void subscribeDesktopMenu(async (action) => {
+      switch (action) {
+        case "menu-open-bg":
+          await handleOpenLocalBackground();
+          break;
+        case "menu-save-preset": {
+          const ok = await exportSnapshotToFile(snapshotRef.current());
+          setStatus(ok ? "Đã lưu tệp cấu hình" : "Đã hủy lưu cấu hình");
+          break;
+        }
+        case "menu-load-preset": {
+          try {
+            const loadedSnap = await importSnapshotFromFile();
+            if (loadedSnap) {
+              applySnapshot(loadedSnap);
+              setStatus(`Đã nạp cấu hình: ${loadedSnap.params.name}`);
+            }
+          } catch {
+            setStatus("Tệp cấu hình không hợp lệ.");
+          }
+          break;
+        }
+        case "menu-export-gif":
+          await handleExportGif();
+          break;
+        case "menu-toggle-ui":
+          setHidden((v) => !v);
+          break;
+        case "menu-clear-ripples":
+          clearRef.current?.();
+          break;
+        case "menu-toggle-rain":
+          setRain((v) => !v);
+          break;
+        case "menu-toggle-sound":
+          setSound((v) => !v);
+          break;
+        case "menu-diagnostics": {
+          const report = collectGraphicsDiagnostics();
+          setStatus(formatDiagnosticsSummary(report));
+          break;
+        }
+        case "menu-check-updates":
+          await handleCheckUpdates();
+          break;
+      }
+    }).then((fn) => {
+      unlistenMenu = fn;
+    });
+
+    void subscribeBeforeClose(() => {
+      void saveSnapshotToAppData(snapshotRef.current());
+    }).then((fn) => {
+      unlistenClose = fn;
+    });
+
+    return () => {
+      unlistenMenu?.();
+      unlistenClose?.();
+    };
+  }, [desktopMode, applySnapshot, handleOpenLocalBackground, handleExportGif, handleCheckUpdates]);
 
   return (
     <main className={`water-app ${hidden ? "ui-hidden" : ""}`}>
@@ -188,7 +431,7 @@ function Index() {
               <Button type="submit" variant="waterIcon" size="icon" aria-label="Áp dụng link" title="Áp dụng link"><Link2 size={17} strokeWidth={1.8} /></Button>
             </form>
             <div className="water-bg-row">
-              <Button variant="water" onClick={() => fileRef.current?.click()}><Upload size={16} /><span>Từ thiết bị</span></Button>
+              <Button variant="water" onClick={() => void handleOpenLocalBackground()}><Upload size={16} /><span>Từ thiết bị</span></Button>
               <Button variant="water" onClick={() => { setBackground(null); applyUrl(""); setStatus("Đã về nền mặc định"); }}><RotateCcw size={16} /><span>Mặc định</span></Button>
             </div>
             <input ref={fileRef} type="file" accept="image/*,video/*" hidden onChange={(e) => {
@@ -297,23 +540,51 @@ function Index() {
                 ))}
               </div>
               <label className="water-physics-row"><span>FPS counter</span><input type="checkbox" checked={showFps} onChange={(e) => { setShowFps(e.target.checked); if (!e.target.checked) setFps(""); }} /></label>
-              <Button variant="water" onClick={() => setPhysics(DEFAULT_PHYSICS)}><RotateCcw size={16} /><span>Reset Physics</span></Button>
+              <div className="water-bg-row">
+                <Button variant="water" onClick={() => setPhysics(DEFAULT_PHYSICS)}><RotateCcw size={16} /><span>Reset Physics</span></Button>
+                <Button variant="water" onClick={async () => {
+                  const ok = await copyTextToClipboard(JSON.stringify(params, null, 2));
+                  setStatus(ok ? "Đã sao chép thông số mặt nước" : "Không sao chép được.");
+                }}><Copy size={16} /><span>Sao chép</span></Button>
+              </div>
+              {desktopMode && (
+                <>
+                  <span className="water-tools-label">DESKTOP CONTROLS</span>
+                  <div className="water-bg-row">
+                    <Button variant="water" onClick={async () => {
+                      const ok = await exportSnapshotToFile(buildSnapshot());
+                      if (ok) setStatus("Đã lưu cấu hình ra tệp");
+                    }}><Save size={16} /><span>Lưu tệp</span></Button>
+                    <Button variant="water" onClick={async () => {
+                      try {
+                        const snap = await importSnapshotFromFile();
+                        if (snap) { applySnapshot(snap); setStatus(`Đã nạp: ${snap.params.name}`); }
+                      } catch { setStatus("Tệp cấu hình không hợp lệ."); }
+                    }}><Download size={16} /><span>Mở tệp</span></Button>
+                    <Button variant="water" onClick={() => void toggleDesktopFullscreen()}><Maximize2 size={16} /><span>Toàn màn hình</span></Button>
+                    <Button variant="water" onClick={() => setStatus(formatDiagnosticsSummary(collectGraphicsDiagnostics()))}><Sparkles size={16} /><span>Đồ họa</span></Button>
+                    <Button variant="water" onClick={() => void handleCheckUpdates()}><RefreshCw size={16} /><span>Cập nhật</span></Button>
+                  </div>
+                  {updateInfo?.available && updateInfo.installAndRelaunch && (
+                    <Button variant="water" disabled={updatingApp} onClick={async () => {
+                      setUpdatingApp(true);
+                      setStatus("Đang tải và xác thực bản cập nhật…");
+                      try {
+                        await updateInfo.installAndRelaunch?.();
+                      } catch {
+                        setStatus("Cập nhật thất bại hoặc chữ ký không hợp lệ.");
+                        setUpdatingApp(false);
+                      }
+                    }}>
+                      <RefreshCw size={16} className={updatingApp ? "animate-spin" : ""} />
+                      <span>{updatingApp ? "Đang cài đặt…" : `Cài đặt v${updateInfo.version ?? "mới"}`}</span>
+                    </Button>
+                  )}
+                </>
+              )}
             </div>
           )}
-          <Button variant="water" disabled={gifBusy} aria-label="Tạo GIF 5 giây" onClick={async () => {
-            const cv = document.querySelector<HTMLCanvasElement>(".water-canvas");
-            if (!cv) return;
-            setGifBusy(true);
-            try {
-              const { recordGif } = await import("@/lib/record-gif");
-              const blob = await recordGif(cv, 5, 10, 360, (p) => setStatus(`Đang quay GIF… ${Math.round(p * 100)}%`));
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a"); a.href = url; a.download = "stillwater.gif"; a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 10000);
-              setStatus("Đã tạo GIF (tải về máy, không lưu trên mạng)");
-            } catch { setStatus("Không tạo được GIF (nền từ link có thể chặn)."); }
-            finally { setGifBusy(false); }
-          }}>
+          <Button variant="water" disabled={gifBusy} aria-label="Tạo GIF 5 giây" onClick={() => void handleExportGif()}>
             <Film size={17} strokeWidth={1.8} /><span>{gifBusy ? "Đang quay…" : "GIF 5s"}</span>
           </Button>
           <Button variant="water" onClick={() => setRain((value) => !value)} aria-pressed={rain} aria-label={rain ? "Turn rain off" : "Turn rain on"}>
